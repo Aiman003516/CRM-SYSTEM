@@ -1,6 +1,6 @@
 // Import the functions you need from the SDKs you need
 // import { getAnalytics } from "firebase/analytics"; // Uncomment if you enabled Analytics
-import { getAuth, signInWithCustomToken, signInAnonymously } from "firebase/auth"; // For Authentication
+import { getAuth} from "firebase/auth"; // For Authentication
 import { getFirestore } from "firebase/firestore"; // For Firestore Database
 import { getStorage } from "firebase/storage"; // For Firebase Storage
 
