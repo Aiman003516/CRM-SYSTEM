@@ -1,1 +1,201 @@
 @import "tailwindcss";
+
+/* Define your custom colors using Tailwind's color system */
+@theme {
+  /* Define custom color names directly */
+  --color-primary-dark: #0F3D3E;
+  --color-primary-medium: #467373;
+  --color-primary-light: #D2E8E3;
+  --color-text-light: #FFFFFF;
+  --color-text-dark: #333333;
+
+  /* Explicitly define the hover color variable */
+  --color-primary-medium-hover: #5E8C8C; /* Ensure this color is noticeably different */
+  --color-primary-light-hover: #b8d0cb;
+  --color-dashboard-bg: #F4F7F6;
+  --color-card-border: #E0E0E0;
+}
+
+/* Any other base styles or components */
+.export-btn {
+    /* Ensure no conflicting color here from old v3 setup */
+    cursor: pointer;
+    font-weight: 500;
+}
+.export-btn:hover {
+    text-decoration: none; /* Keep this change */
+}
+
+/*
+ * Crucial for Tailwind v4: Define custom utility classes for your custom colors
+ * that are not automatically mapped by @theme's default utility generation.
+ * This makes classes like 'bg-primary-medium-hover' available.
+ */
+@layer utilities {
+  .bg-primary-medium {
+    background-color: var(--color-primary-medium);
+  }
+  .bg-primary-medium-hover {
+    background-color: var(--color-primary-medium-hover);
+  }
+  .bg-primary-dark {
+    background-color: var(--color-primary-dark);
+  }
+  .bg-primary-light {
+    background-color: var(--color-primary-light);
+  }
+  .bg-primary-light-hover {
+    background-color: var(--color-primary-light-hover);
+  }
+  .bg-dashboard-bg {
+    background-color: var(--color-dashboard-bg);
+  }
+  .border-card-border { /* Use border- for border colors */
+    border-color: var(--color-card-border);
+  }
+  /* Repeat for text colors if you use them directly like 'text-text-light' */
+  .text-text-light {
+    color: var(--color-text-light);
+  }
+  .text-text-dark {
+    color: var(--color-text-dark);
+  }
+}
+
+
+/* src/index.css */
+/* If output.css is not dynamically built/included by Vite, you might need: */
+/* @import "tailwindcss/base"; */
+/* @import "tailwindcss/components"; */
+/* @import "tailwindcss/utilities"; */
+
+/* You mentioned `output.css` is linked, so assuming Tailwind utility classes are available */
+
+/* Custom CSS from provided HTML files, merged and adapted for React/Tailwind */
+body {
+    font-family: 'Tajawal', 'Noto Sans Arabic', sans-serif;
+    /* Tailwind will manage background-color, etc., but these are fallbacks/overrides */
+    background-color: #f7fafc; /* From your original dashboard HTML */
+    color: #2d3748; /* From your original dashboard HTML */
+    direction: rtl; /* Ensure Right-to-Left for Arabic */
+}
+
+/* Custom colors defined here if not handled by `output.css` / Tailwind config */
+/* These are directly pulled from your original HTMLs' style blocks */
+.bg-primary-dark { background-color: #0F3D3E; }
+.text-primary-dark { color: #0F3D3E; }
+
+.bg-primary-medium { background-color: #467373; }
+.text-primary-medium { color: #467373; }
+.hover\:bg-primary-medium-hover:hover { background-color: #3a6161; } /* Defined in signup/login HTML */
+.text-primary-medium-hover { color: #3a6161; } /* For consistency */
+
+
+.bg-primary-light { background-color: #D2E8E3; }
+.text-primary-light { color: #D2E8E3; }
+.hover\:bg-primary-light-hover:hover { background-color: #c0dbd5; } /* Inferred hover for primary-light */
+
+.text-text-dark { color: #333333; } /* From login/signup HTML */
+.text-text-light { color: #FFFFFF; } /* From login/signup HTML */
+
+
+/* Styles for specific elements like scrollbars, dropdowns, checkboxes, etc. */
+.custom-scrollbar::-webkit-scrollbar {
+    width: 8px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+    background: #f1f1f1; /* or a custom primary-dark variant */
+    border-radius: 10px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+    background: #467373; /* primary-medium */
+    border-radius: 10px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: #85b7ab; /* A lighter shade for hover */
+}
+
+/* User Dropdown Menu - specific positioning for RTL */
+.user-dropdown-menu {
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    left: 0; /* Align to the right side if RTL, as elements are left-aligned inside */
+    min-width: 160px;
+    background-color: white;
+    border-radius: 0.5rem;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1), 0 2px 4px rgba(0, 0, 0, 0.06);
+    z-index: 50;
+    overflow: hidden;
+    border: 1px solid #E0E0E0; /* Similar to card-border */
+    direction: rtl; /* Ensure content inside dropdown is RTL */
+    text-align: right; /* Align text within dropdown to the right */
+}
+.user-dropdown-menu a {
+    display: block;
+    padding: 0.75rem 1rem;
+    color: #333333;
+    text-decoration: none;
+    transition: background-color 0.2s ease-in-out;
+}
+.user-dropdown-menu a:hover {
+    background-color: #f1f1f1;
+}
+
+/* Checkbox styling from your HTML */
+input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    background-color: white;
+    border: 1px solid #D1D5DB; /* button-border-light */
+    border-radius: 0.25rem;
+    position: relative;
+    cursor: pointer;
+    outline: none;
+    height: 16px; /* Explicit height/width for better consistency */
+    width: 16px;
+    flex-shrink: 0; /* Prevent shrinking in flex containers */
+}
+input[type="checkbox"]:checked {
+    /* Use the specific color from your signup.html for checked state */
+    background-color: #0F3D3E !important; /* primary-dark */
+    border-color: #0F3D3E !important;
+    background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='white' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M12.207 4.793a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0l-2-2a1 1 0 011.414-1.414L6.5 9.086l4.293-4.293a1 1 0 011.414 0z'/%3e%3c/svg%3e") !important;
+    background-size: 100% 100% !important;
+    background-position: center !important;
+    background-repeat: no-repeat !important;
+}
+
+input[type="checkbox"]:focus {
+    box-shadow: 0 0 0 3px rgba(70, 115, 115, 0.5); /* primary-medium with opacity */
+}
+input[type="checkbox"]:checked:focus {
+    box-shadow: 0 0 0 3px rgba(15, 61, 62, 0.5); /* primary-dark with opacity */
+}
+
+/* Social Buttons */
+.social-button {
+    background-color: white;
+    border: 1px solid #D1D5DB; /* button-border-light */
+    color: #333333; /* text-dark */
+}
+.social-button:hover {
+    background-color: #f3f4f6; /* gray-hover */
+}
+
+/* Mobile Menu Toggle icons - ensure hidden/block behavior */
+.current-icon {
+    display: block; /* Default to block, then React/JS will toggle hidden */
+}
+
+/* Default border and shadow for cards */
+.border-card-border { border-color: #e2e8f0; } /* From dashboard HTML */
+.shadow-md { box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06); }
+.shadow-lg { box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); }
+.shadow-xl { box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04); }
+.shadow-2xl { box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25); }
+
+/* Ensure images are responsive within containers */
+img {
+    max-width: 100%;
+    height: auto;
+}
