@@ -1,15 +1,12 @@
 // src/pages/LoginPage.tsx
 import React, { useState } from 'react';
-import { useAuth } from '../context/AuthContext'; // Removed .tsx extension
-import { signInWithEmailAndPassword } from 'firebase/auth'; // Import specific auth function
+import { useAuth } from '../context/AuthContext';
+import { signInWithEmailAndPassword } from 'firebase/auth';
+import { useNavigate } from 'react-router-dom';
 
-// Removed LoginPageProps interface as setCurrentView will be taken from context
-// interface LoginPageProps {
-//     setCurrentView: (view: string) => void;
-// }
-
-const LoginPage: React.FC = () => { // Removed setCurrentView from props destructuring
-    const { auth, setCurrentView, goBack, canGoBack } = useAuth(); // Get auth, setCurrentView, goBack, canGoBack from context
+const LoginPage: React.FC = () => {
+    const { auth } = useAuth();
+    const navigate = useNavigate();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState<string | null>(null);
@@ -28,12 +25,13 @@ const LoginPage: React.FC = () => { // Removed setCurrentView from props destruc
 
         try {
             await signInWithEmailAndPassword(auth, email, password);
-            // AuthContext's onAuthStateChanged listener will handle redirection on success.
-            // No explicit redirect here as AuthProvider manages the global view state.
+            // AuthContext's onAuthStateChanged listener will update the user state.
+            // The routing logic in App.tsx will see the user object and automatically
+            // navigate to the '/dashboard'. No explicit redirect is needed here.
         } catch (err: any) {
             console.error('Error during login:', err.message, err.code);
             let errorMessage = 'فشل تسجيل الدخول. يرجى التحقق من البريد الإلكتروني وكلمة المرور.';
-            if (err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password') {
+            if (err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
                 errorMessage = 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
             } else if (err.code === 'auth/invalid-email') {
                 errorMessage = 'صيغة البريد الإلكتروني غير صحيحة.';
@@ -49,25 +47,21 @@ const LoginPage: React.FC = () => { // Removed setCurrentView from props destruc
     return (
         <div className="bg-primary-light flex items-center justify-center min-h-screen p-4 sm:p-6 md:p-8 font-tajawal">
             <div className="bg-white p-6 sm:p-8 md:p-10 rounded-lg shadow-lg w-full max-w-sm sm:max-w-md lg:max-w-lg text-right relative">
-                {/* Back button added here, using goBack from context */}
-                {canGoBack && ( // Conditionally render back button
-                    <button
-                        type="button"
-                        onClick={goBack} // Use goBack function from AuthContext
-                        className="cursor-pointer absolute top-4 right-4 text-primary-dark hover:text-primary-medium transition-colors text-sm sm:text-base font-medium flex items-center"
-                        aria-label="العودة إلى الصفحة الرئيسية"
-                    >
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5 ml-1">
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-                        </svg>
-                        العودة
-                    </button>
-                )}
+                {/* <button
+                    type="button"
+                    onClick={() => navigate(-1)} // Go back to the previous page in the browser history
+                    className="cursor-pointer absolute top-4 right-4 text-primary-dark hover:text-primary-medium transition-colors text-sm sm:text-base font-medium flex items-center"
+                    aria-label="العودة"
+                >
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5 ml-1">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
+                    </svg>
+                    العودة
+                </button> */}
 
-
-                <h2 className="text-2xl sm:text-3xl font-bold text-center text-primary-dark mb-2 mt-8">تسجيل الدخول</h2> {/* Adjusted margin-top */}
+                <h2 className="text-2xl sm:text-3xl font-bold text-center text-primary-dark mb-2 mt-8">تسجيل الدخول</h2>
                 <p className="text-center text-text-dark text-sm sm:text-base mb-6">
-                    أو قم بـ <button type="button" onClick={() => setCurrentView('signup', true)} className="text-primary-medium hover:underline">إنشاء حساب جديد</button>
+                    أو قم بـ <button type="button" onClick={() => navigate('/signup', { replace: true })} className="text-primary-medium hover:underline">إنشاء حساب جديد</button>
                 </p>
 
                 <form onSubmit={handleLogin}>
@@ -82,6 +76,7 @@ const LoginPage: React.FC = () => { // Removed setCurrentView from props destruc
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             required
+                            autoComplete="email"
                         />
                     </div>
                     <div className="mb-2 sm:mb-3">
@@ -95,6 +90,7 @@ const LoginPage: React.FC = () => { // Removed setCurrentView from props destruc
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             required
+                            autoComplete="current-password"
                         />
                     </div>
                     <div className="flex items-center justify-between mb-4 sm:mb-6">
