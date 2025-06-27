@@ -1,62 +1,82 @@
 // src/context/AuthContext.tsx
-import React, { createContext, useContext, useState, useEffect,type ReactNode } from 'react';
-import { onAuthStateChanged,type User, signOut,type Auth } from 'firebase/auth';
-import { Firestore, doc, setDoc, serverTimestamp, collection } from 'firebase/firestore';
-import { auth, db } from '../firebase'; // You need a firebase-config.js file to export your initialized firebase services
+import React, { createContext, useContext, useState, useEffect, type ReactNode, useCallback } from 'react';
+import { onAuthStateChanged, type User, signOut, type Auth } from 'firebase/auth';
+import { Firestore, doc, getDoc } from 'firebase/firestore';
+import { auth, db } from '../firebase.ts';
 
-// Define a separate namespace-like object for Firestore functions
-// This matches the structure you used in SignupPage.tsx
-const firebaseFirestore = {
-    doc,
-    setDoc,
-    serverTimestamp,
-    collection,
-};
+// CORRECTED: UserProfile interface now matches the data in your Firestore 'users' collection
+interface UserProfile {
+    role: 'Manager' | 'Employee';
+    nameAr: string;
+    nameEn: string;
+    // Add any other fields you store in the user's document
+}
 
 interface AuthContextType {
     user: User | null;
+    userProfile: UserProfile | null;
     authLoading: boolean;
     logout: () => Promise<void>;
+    refreshUserProfile: () => Promise<void>; // Function to allow components to refetch profile
     auth: Auth;
     db: Firestore;
-    firebaseFirestore: typeof firebaseFirestore;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     const [user, setUser] = useState<User | null>(null);
+    const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [authLoading, setAuthLoading] = useState(true);
 
+    const fetchUserProfile = useCallback(async (currentUser: User | null) => {
+        if (currentUser) {
+            const userDocRef = doc(db, 'users', currentUser.uid);
+            const userDoc = await getDoc(userDocRef);
+            if (userDoc.exists()) {
+                setUserProfile(userDoc.data() as UserProfile);
+            } else {
+                console.log("No user profile found in Firestore for UID:", currentUser.uid);
+                setUserProfile(null);
+            }
+        } else {
+            setUserProfile(null);
+        }
+    }, []);
+
     useEffect(() => {
-        // This listener from Firebase Auth handles user state changes globally
-        const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+        const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
             setUser(currentUser);
+            await fetchUserProfile(currentUser);
             setAuthLoading(false);
         });
 
-        // Cleanup subscription on unmount
         return () => unsubscribe();
-    }, []);
+    }, [fetchUserProfile]);
 
     const logout = async () => {
         try {
             await signOut(auth);
-            // After signing out, the onAuthStateChanged listener will set user to null,
-            // and the routing logic in App.tsx will automatically redirect to a public page.
         } catch (error) {
             console.error("Error signing out: ", error);
         }
     };
 
-    // The value provided to consuming components
+    const refreshUserProfile = useCallback(async () => {
+        if (user) {
+           await fetchUserProfile(user);
+        }
+    }, [user, fetchUserProfile]);
+
+
     const value = {
         user,
+        userProfile,
         authLoading,
         logout,
+        refreshUserProfile, // Expose the function via context
         auth,
         db,
-        firebaseFirestore
     };
 
     return (
