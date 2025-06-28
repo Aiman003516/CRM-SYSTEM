@@ -1,9 +1,8 @@
 // src/components/RepsDataContent.tsx
 import React, { useState, useEffect, useRef } from 'react';
-import { collection, getDocs, addDoc, doc, writeBatch, updateDoc } from 'firebase/firestore';
-import { db } from '../firebase'; // Corrected import path
-
-
+import { collection, getDocs, addDoc, doc, writeBatch, updateDoc, query, where } from 'firebase/firestore';
+import { db } from '../firebase';
+import { useAuth } from '../context/AuthContext';
 
 interface Rep {
     id: string;
@@ -12,40 +11,41 @@ interface Rep {
     phone: string;
     email: string;
     commission: number;
+    firmId: string;
 }
 
 const RepsDataContent: React.FC = () => {
+    const { hasPermission, firmId, authLoading } = useAuth();
     const [reps, setReps] = useState<Rep[]>([]);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [selectedRepIds, setSelectedRepIds] = useState<string[]>([]);
-
-    // State for modals and forms
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingRep, setEditingRep] = useState<Rep | null>(null);
     const [formData, setFormData] = useState({
         nameAr: '', nameEn: '', phone: '', email: '', commission: 0,
     });
     
-    // State and ref for options dropdown
     const [isOptionsOpen, setIsOptionsOpen] = useState(false);
     const optionsRef = useRef<HTMLDivElement>(null);
+    const canWrite = hasPermission('reps', 'write');
 
-    // Fetch data on mount
     useEffect(() => {
+        if (!firmId) return;
+
         const fetchReps = async () => {
             setIsLoading(true);
             try {
-                const querySnapshot = await getDocs(collection(db, "reps"));
+                const q = query(collection(db, "reps"), where("firmId", "==", firmId));
+                const querySnapshot = await getDocs(q);
                 const repsList = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Rep));
                 setReps(repsList);
             } catch (err) { setError("Failed to load delegates data."); console.error(err) }
             finally { setIsLoading(false); }
         };
         fetchReps();
-    }, []);
+    }, [firmId]);
 
-    // Effect to handle clicking away from the options dropdown
     useEffect(() => {
         const handleClickAway = (event: MouseEvent) => {
             if (optionsRef.current && !optionsRef.current.contains(event.target as Node)) {
@@ -55,8 +55,6 @@ const RepsDataContent: React.FC = () => {
         document.addEventListener('mousedown', handleClickAway);
         return () => document.removeEventListener('mousedown', handleClickAway);
     }, []);
-    
-    // --- CRUD and Modal Functions ---
 
     const openAddNewModal = () => {
         setEditingRep(null);
@@ -69,13 +67,9 @@ const RepsDataContent: React.FC = () => {
         const repToEdit = reps.find(r => r.id === selectedRepIds[0]);
         if (repToEdit) {
             setEditingRep(repToEdit);
-            setFormData({
-                nameAr: repToEdit.nameAr,
-                nameEn: repToEdit.nameEn,
-                phone: repToEdit.phone,
-                email: repToEdit.email,
-                commission: repToEdit.commission,
-            });
+            // Omit firmId and id from form data
+            const { id, firmId, ...editableData } = repToEdit;
+            setFormData(editableData);
             setIsFormOpen(true);
             setIsOptionsOpen(false);
         }
@@ -94,16 +88,19 @@ const RepsDataContent: React.FC = () => {
     
     const handleFormSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!firmId) return;
         setIsLoading(true);
         setError(null);
+        
         try {
+            const dataToSave = { ...formData, firmId: firmId };
             if (editingRep) {
                 const docRef = doc(db, "reps", editingRep.id);
-                await updateDoc(docRef, formData);
-                setReps(reps.map(r => r.id === editingRep.id ? { id: editingRep.id, ...formData } : r));
+                await updateDoc(docRef, dataToSave);
+                setReps(reps.map(r => r.id === editingRep.id ? { ...editingRep, ...dataToSave } : r));
             } else {
-                const docRef = await addDoc(collection(db, "reps"), formData);
-                setReps(prev => [...prev, { id: docRef.id, ...formData }]);
+                const docRef = await addDoc(collection(db, "reps"), dataToSave);
+                setReps(prev => [...prev, { id: docRef.id, ...dataToSave } as Rep]);
             }
             setIsFormOpen(false);
             setEditingRep(null);
@@ -115,13 +112,14 @@ const RepsDataContent: React.FC = () => {
             setIsLoading(false);
         }
     };
-
-    // --- UI State and Event Handlers ---
     
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => setFormData({ ...formData, [e.target.name]: e.target.type === 'number' ? parseFloat(e.target.value) || 0 : e.target.value });
     const handleSelectRep = (id: string) => setSelectedRepIds(p => p.includes(id) ? p.filter(i => i !== id) : [...p, id]);
     const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => setSelectedRepIds(e.target.checked ? reps.map(r => r.id) : []);
     const isAllSelected = reps.length > 0 && selectedRepIds.length === reps.length;
+    
+    if (authLoading) return <div className="p-8 text-center">Loading...</div>;
+    if (!hasPermission('reps', 'read')) return <div className="p-8 text-center text-red-500">ليس لديك الصلاحية لعرض هذه الصفحة.</div>;
 
     return (
         <main className="flex-1">
@@ -137,14 +135,14 @@ const RepsDataContent: React.FC = () => {
                                 </button>
                                 {isOptionsOpen && (
                                     <div className="absolute top-full right-0 mt-2 w-48 bg-white rounded-md shadow-lg z-20 border border-black">
-                                        <button onClick={openEditModal} disabled={selectedRepIds.length !== 1} className="w-full text-right block px-4 py-2 text-sm hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed">تعديل</button>
-                                        <button onClick={handleDeleteSelected} className="w-full text-right block px-4 py-2 text-sm text-red-600 hover:bg-gray-100">حذف</button>
+                                        <button onClick={openEditModal} disabled={selectedRepIds.length !== 1 || !canWrite} className="w-full text-right block px-4 py-2 text-sm hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed">تعديل</button>
+                                        <button onClick={handleDeleteSelected} disabled={!canWrite} className="w-full text-right block px-4 py-2 text-sm text-red-600 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed">حذف</button>
                                     </div>
                                 )}
                              </div>
                         )}
                     </div>
-                    <button onClick={openAddNewModal} className="bg-primary-dark text-white font-bold py-2 px-4 rounded-lg flex items-center space-x-2 space-x-reverse">
+                    <button onClick={openAddNewModal} disabled={!canWrite} className="bg-primary-dark text-white font-bold py-2 px-4 rounded-lg flex items-center space-x-2 space-x-reverse disabled:bg-gray-400">
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" /></svg>
                         <span>إضافة مندوب جديد</span>
                     </button>
@@ -154,7 +152,7 @@ const RepsDataContent: React.FC = () => {
                         <thead className="bg-gray-100">
                             <tr>
                                 <th className="py-3 px-4 w-16 text-center">
-                                     <input type="checkbox" checked={isAllSelected} onChange={handleSelectAll} className="form-checkbox h-5 w-5 text-primary-dark rounded border-gray-300 focus:ring-primary-medium" />
+                                     <input type="checkbox" checked={isAllSelected} onChange={handleSelectAll} disabled={!canWrite} className="form-checkbox h-5 w-5 text-primary-dark rounded border-gray-300 focus:ring-primary-medium" />
                                 </th>
                                 <th className="text-right py-3 px-4 font-semibold text-sm text-gray-600 uppercase">الاسم</th>
                                 <th className="text-right py-3 px-4 font-semibold text-sm text-gray-600 uppercase">البريد الإلكتروني</th>
@@ -166,7 +164,7 @@ const RepsDataContent: React.FC = () => {
                             {reps.map((rep) => (
                                 <tr key={rep.id} className={`border-b ${selectedRepIds.includes(rep.id) ? 'bg-primary-light' : ''}`}>
                                     <td className="py-3 px-4 w-16 text-center">
-                                        <input type="checkbox" checked={selectedRepIds.includes(rep.id)} onChange={() => handleSelectRep(rep.id)} className="form-checkbox h-5 w-5 text-primary-dark rounded border-gray-300 focus:ring-primary-medium" />
+                                        <input type="checkbox" checked={selectedRepIds.includes(rep.id)} onChange={() => handleSelectRep(rep.id)} disabled={!canWrite} className="form-checkbox h-5 w-5 text-primary-dark rounded border-gray-300 focus:ring-primary-medium" />
                                     </td>
                                     <td className="py-3 px-4">{rep.nameAr} / {rep.nameEn}</td>
                                     <td className="py-3 px-4">{rep.email}</td>
@@ -181,9 +179,7 @@ const RepsDataContent: React.FC = () => {
 
             {isFormOpen && (
                  <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-start z-50 p-4">
-    <div 
-        className="bg-white/90 backdrop-blur-xl p-8 rounded-2xl shadow-2xl w-full max-w-xl border border-white/20 my-8 max-h-[90vh] overflow-y-auto"
-        dir="rtl">
+                    <div className="bg-white/90 backdrop-blur-xl p-8 rounded-2xl shadow-2xl w-full max-w-xl border border-white/20 my-8 max-h-[90vh] overflow-y-auto" dir="rtl">
                         <h2 className="text-2xl font-bold text-primary-dark mb-6">{editingRep ? 'تعديل مندوب' : 'إضافة مندوب جديد'}</h2>
                         {error && <p className="text-red-500 bg-red-100 p-3 rounded-lg mb-4 text-center">{error}</p>}
                         <form onSubmit={handleFormSubmit}>
@@ -205,6 +201,4 @@ const RepsDataContent: React.FC = () => {
         </main>
     );
 };
-
 export default RepsDataContent;
-

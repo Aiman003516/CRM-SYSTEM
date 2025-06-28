@@ -1,23 +1,41 @@
 // src/context/AuthContext.tsx
-import React, { createContext, useContext, useState, useEffect, type ReactNode, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
 import { onAuthStateChanged, type User, signOut, type Auth } from 'firebase/auth';
-import { Firestore, doc, getDoc } from 'firebase/firestore';
-import { auth, db } from '../firebase.ts';
+import { Firestore, doc, getDoc, collection, query, where, onSnapshot, updateDoc, orderBy } from 'firebase/firestore';
+import { auth, db } from '../firebase';
+import type { Permissions } from '../components/RolesManagementContent';
 
-// CORRECTED: UserProfile interface now matches the data in your Firestore 'users' collection
+// --- Interfaces ---
 interface UserProfile {
-    role: 'Manager' | 'Employee';
+    roleId: string;
+    firmId: string;
     nameAr: string;
     nameEn: string;
-    // Add any other fields you store in the user's document
+    jobTitle?: string;
+    phone?: string;
+}
+
+interface Notification {
+    id: string;
+    message: string;
+    link: string;
+    isRead: boolean;
+    createdAt: any;
+    firmId: string;
 }
 
 interface AuthContextType {
     user: User | null;
     userProfile: UserProfile | null;
+    firmId: string | null;
+    permissions: Permissions | null;
     authLoading: boolean;
+    notifications: Notification[];
     logout: () => Promise<void>;
-    refreshUserProfile: () => Promise<void>; // Function to allow components to refetch profile
+    refreshUserProfile: () => Promise<void>;
+    markNotificationAsRead: (id: string) => Promise<void>;
+    markAllNotificationsAsRead: () => Promise<void>;
+    hasPermission: (resource: keyof Permissions, level: 'read' | 'write') => boolean;
     auth: Auth;
     db: Firestore;
 }
@@ -27,69 +45,124 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     const [user, setUser] = useState<User | null>(null);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+    const [firmId, setFirmId] = useState<string | null>(null);
+    const [permissions, setPermissions] = useState<Permissions | null>(null);
+    const [notifications, setNotifications] = useState<Notification[]>([]);
     const [authLoading, setAuthLoading] = useState(true);
 
-    const fetchUserProfile = useCallback(async (currentUser: User | null) => {
-        if (currentUser) {
-            const userDocRef = doc(db, 'users', currentUser.uid);
-            const userDoc = await getDoc(userDocRef);
-            if (userDoc.exists()) {
-                setUserProfile(userDoc.data() as UserProfile);
-            } else {
-                console.log("No user profile found in Firestore for UID:", currentUser.uid);
-                setUserProfile(null);
-            }
-        } else {
-            setUserProfile(null);
-        }
-    }, []);
-
     useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+        let notificationUnsubscribe: (() => void) | null = null;
+
+        const authUnsubscribe = onAuthStateChanged(auth, async (currentUser) => {
             setUser(currentUser);
-            await fetchUserProfile(currentUser);
+            
+            if (notificationUnsubscribe) notificationUnsubscribe();
+
+            if (currentUser) {
+                const userDocRef = doc(db, 'users', currentUser.uid);
+                const userDoc = await getDoc(userDocRef);
+                
+                if (userDoc.exists()) {
+                    const profile = userDoc.data() as UserProfile;
+                    setUserProfile(profile);
+                    setFirmId(profile.firmId);
+
+                    if (profile.roleId) {
+                        const roleDocRef = doc(db, 'roles', profile.roleId);
+                        const roleDoc = await getDoc(roleDocRef);
+                        // Security check: ensure the role belongs to the same firm as the user
+                        if (roleDoc.exists() && roleDoc.data().firmId === profile.firmId) {
+                            setPermissions(roleDoc.data().permissions as Permissions);
+                        } else {
+                            setPermissions(null); // Role not found or mismatch
+                        }
+                    }
+
+                    // Notifications are also filtered by firmId for security
+                    const q = query(
+                        collection(db, "notifications"), 
+                        where("userId", "==", currentUser.uid),
+                        where("firmId", "==", profile.firmId), 
+                        orderBy("createdAt", "desc")
+                    );
+                    notificationUnsubscribe = onSnapshot(q, (snapshot) => {
+                        setNotifications(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Notification)));
+                    });
+
+                } else {
+                    setUserProfile(null);
+                    setFirmId(null);
+                    setPermissions(null);
+                    setNotifications([]);
+                }
+            } else {
+                setUserProfile(null);
+                setFirmId(null);
+                setPermissions(null);
+                setNotifications([]);
+            }
             setAuthLoading(false);
         });
 
-        return () => unsubscribe();
-    }, [fetchUserProfile]);
+        return () => {
+            authUnsubscribe();
+            if (notificationUnsubscribe) notificationUnsubscribe();
+        };
+    }, []);
 
-    const logout = async () => {
-        try {
-            await signOut(auth);
-        } catch (error) {
-            console.error("Error signing out: ", error);
-        }
+    const hasPermission = (resource: keyof Permissions, level: 'read' | 'write'): boolean => {
+        if (!permissions) return false;
+        const userPermission = permissions[resource];
+        if (level === 'read') return userPermission === 'read' || userPermission === 'write';
+        if (level === 'write') return userPermission === 'write';
+        return false;
+    };
+    
+    const logout = async () => await signOut(auth);
+
+    const markNotificationAsRead = async (id: string) => {
+        await updateDoc(doc(db, 'notifications', id), { isRead: true });
     };
 
-    const refreshUserProfile = useCallback(async () => {
-        if (user) {
-           await fetchUserProfile(user);
+    const markAllNotificationsAsRead = async () => {
+        if (!user) return;
+        const unreadNotifications = notifications.filter(n => !n.isRead);
+        for (const notification of unreadNotifications) {
+            const notifRef = doc(db, 'notifications', notification.id);
+            await updateDoc(notifRef, { isRead: true });
         }
-    }, [user, fetchUserProfile]);
-
+    };
+    
+    const refreshUserProfile = async () => {
+        if (user) {
+            const userDocRef = doc(db, 'users', user.uid);
+            const docSnap = await getDoc(userDocRef);
+            if (docSnap.exists()) {
+                const profile = docSnap.data() as UserProfile;
+                setUserProfile(profile);
+                setFirmId(profile.firmId);
+                 if (profile.roleId) {
+                    const roleDocRef = doc(db, 'roles', profile.roleId);
+                    const roleDoc = await getDoc(roleDocRef);
+                     if (roleDoc.exists() && roleDoc.data().firmId === profile.firmId) {
+                        setPermissions(roleDoc.data().permissions as Permissions);
+                    }
+                }
+            }
+        }
+    };
 
     const value = {
-        user,
-        userProfile,
-        authLoading,
-        logout,
-        refreshUserProfile, // Expose the function via context
-        auth,
-        db,
+        user, userProfile, firmId, permissions, authLoading, notifications,
+        logout, refreshUserProfile, markNotificationAsRead, markAllNotificationsAsRead,
+        hasPermission, auth, db,
     };
 
-    return (
-        <AuthContext.Provider value={value}>
-            {children}
-        </AuthContext.Provider>
-    );
+    return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = () => {
     const context = useContext(AuthContext);
-    if (context === undefined) {
-        throw new Error('useAuth must be used within an AuthProvider');
-    }
+    if (context === undefined) throw new Error('useAuth must be used within an AuthProvider');
     return context;
 };

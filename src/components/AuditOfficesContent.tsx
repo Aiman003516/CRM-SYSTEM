@@ -1,20 +1,21 @@
 // src/components/AuditOfficesContent.tsx
 import React, { useState, useEffect, useRef } from 'react';
-import { collection, getDocs, addDoc, doc, updateDoc, writeBatch } from 'firebase/firestore';
+import { collection, getDocs, addDoc, doc, updateDoc, writeBatch, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
+import { useAuth } from '../context/AuthContext';
 
-// Define the structure for an Audit Office
 interface AuditOffice {
-    id: string; // The document ID from Firestore
+    id: string;
     officeNameAr: string;
     officeNameEn: string;
     auditorName: string;
     licenseNumber: string;
     licenseDate: string;
     commissionRate: number;
+    firmId: string;
 }
 
-const initialFormData: Omit<AuditOffice, 'id'> = {
+const initialFormData: Omit<AuditOffice, 'id' | 'firmId'> = {
     officeNameAr: '',
     officeNameEn: '',
     auditorName: '',
@@ -24,6 +25,7 @@ const initialFormData: Omit<AuditOffice, 'id'> = {
 };
 
 const AuditOfficesContent: React.FC = () => {
+    const { hasPermission, firmId, authLoading } = useAuth();
     const [auditOffices, setAuditOffices] = useState<AuditOffice[]>([]);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [isFormOpen, setIsFormOpen] = useState(false);
@@ -33,19 +35,21 @@ const AuditOfficesContent: React.FC = () => {
     
     const [isOptionsOpen, setIsOptionsOpen] = useState(false);
     const optionsRef = useRef<HTMLDivElement>(null);
+    const canWrite = hasPermission('auditOffices', 'write');
 
-    // Fetch data from Firestore
     useEffect(() => {
+        if (!firmId) return;
+
         const fetchData = async () => {
             setIsLoading(true);
-            const snapshot = await getDocs(collection(db, "auditOffices"));
+            const q = query(collection(db, "auditOffices"), where("firmId", "==", firmId));
+            const snapshot = await getDocs(q);
             setAuditOffices(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as AuditOffice)));
             setIsLoading(false);
         };
         fetchData().catch(console.error);
-    }, []);
+    }, [firmId]);
     
-    // Close dropdown on outside click
     useEffect(() => {
         const handleClickAway = (e: MouseEvent) => {
             if (optionsRef.current && !optionsRef.current.contains(e.target as Node)) {
@@ -66,7 +70,8 @@ const AuditOfficesContent: React.FC = () => {
         const officeToEdit = auditOffices.find(o => o.id === selectedIds[0]);
         if (officeToEdit) {
             setEditingOffice(officeToEdit);
-            setFormData(officeToEdit);
+            const { id, firmId, ...editableData } = officeToEdit;
+            setFormData(editableData);
             setIsFormOpen(true);
             setIsOptionsOpen(false);
         }
@@ -84,14 +89,17 @@ const AuditOfficesContent: React.FC = () => {
 
     const handleFormSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!firmId) return;
         setIsLoading(true);
+
         try {
+            const dataToSave = { ...formData, firmId: firmId };
             if (editingOffice) {
-                await updateDoc(doc(db, "auditOffices", editingOffice.id), formData);
-                setAuditOffices(auditOffices.map(o => o.id === editingOffice.id ? { ...o, ...formData } : o));
+                await updateDoc(doc(db, "auditOffices", editingOffice.id), dataToSave);
+                setAuditOffices(auditOffices.map(o => o.id === editingOffice.id ? { ...editingOffice, ...dataToSave } : o));
             } else {
-                const docRef = await addDoc(collection(db, "auditOffices"), formData);
-                setAuditOffices(prev => [...prev, { id: docRef.id, ...formData }]);
+                const docRef = await addDoc(collection(db, "auditOffices"), dataToSave);
+                setAuditOffices(prev => [...prev, { id: docRef.id, ...dataToSave } as AuditOffice]);
             }
             setIsFormOpen(false);
         } catch (error) {
@@ -110,6 +118,9 @@ const AuditOfficesContent: React.FC = () => {
     const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => setSelectedIds(e.target.checked ? auditOffices.map(o => o.id) : []);
     const isAllSelected = auditOffices.length > 0 && selectedIds.length === auditOffices.length;
 
+    if (authLoading) return <div className="p-8 text-center">Loading...</div>;
+    if (!hasPermission('auditOffices', 'read')) return <div className="p-8 text-center text-red-500">ليس لديك الصلاحية لعرض هذه الصفحة.</div>;
+
     return (
         <main className="flex-1">
             <div className="bg-white rounded-lg shadow-lg p-6 border border-card-border">
@@ -121,20 +132,20 @@ const AuditOfficesContent: React.FC = () => {
                                 <button onClick={() => setIsOptionsOpen(p => !p)} className="bg-gray-200 py-2 px-4 rounded-lg flex items-center font-bold text-primary-dark">خيارات</button>
                                 {isOptionsOpen && (
                                     <div className="absolute top-full right-0 mt-2 w-48 bg-white rounded-md shadow-lg z-20 border">
-                                        <button onClick={openEditModal} disabled={selectedIds.length !== 1} className="w-full text-right block px-4 py-2 text-sm hover:bg-gray-100 disabled:opacity-50">تعديل</button>
-                                        <button onClick={handleDeleteSelected} className="w-full text-right block px-4 py-2 text-sm text-red-600 hover:bg-gray-100">حذف</button>
+                                        <button onClick={openEditModal} disabled={selectedIds.length !== 1 || !canWrite} className="w-full text-right block px-4 py-2 text-sm hover:bg-gray-100 disabled:opacity-50">تعديل</button>
+                                        <button onClick={handleDeleteSelected} disabled={!canWrite} className="w-full text-right block px-4 py-2 text-sm text-red-600 hover:bg-gray-100 disabled:opacity-50">حذف</button>
                                     </div>
                                 )}
                             </div>
                         )}
                     </div>
-                    <button onClick={openAddNewModal} className="bg-primary-dark text-white py-2 px-4 rounded-lg font-bold">إضافة مكتب مراجعة</button>
+                    <button onClick={openAddNewModal} disabled={!canWrite} className="bg-primary-dark text-white py-2 px-4 rounded-lg font-bold disabled:bg-gray-400">إضافة مكتب مراجعة</button>
                 </div>
                 <div className="overflow-x-auto">
                     <table className="min-w-full bg-white">
                         <thead className="bg-gray-100">
                             <tr>
-                                <th className="p-3 w-16 text-center"><input type="checkbox" checked={isAllSelected} onChange={handleSelectAll} /></th>
+                                <th className="p-3 w-16 text-center"><input type="checkbox" checked={isAllSelected} onChange={handleSelectAll} disabled={!canWrite}/></th>
                                 <th className="p-3 text-right">اسم المكتب</th>
                                 <th className="p-3 text-right">اسم المراجع</th>
                                 <th className="p-3 text-right">رقم الترخيص</th>
@@ -144,7 +155,7 @@ const AuditOfficesContent: React.FC = () => {
                         <tbody>
                             {auditOffices.map((office) => (
                                 <tr key={office.id} className={`border-b ${selectedIds.includes(office.id) ? 'bg-primary-light' : ''}`}>
-                                    <td className="p-3 w-16 text-center"><input type="checkbox" checked={selectedIds.includes(office.id)} onChange={() => handleSelect(office.id)} /></td>
+                                    <td className="p-3 w-16 text-center"><input type="checkbox" checked={selectedIds.includes(office.id)} onChange={() => handleSelect(office.id)} disabled={!canWrite} /></td>
                                     <td className="p-3">{office.officeNameAr} / {office.officeNameEn}</td>
                                     <td className="p-3">{office.auditorName}</td>
                                     <td className="p-3">{office.licenseNumber}</td>
@@ -192,5 +203,4 @@ const AuditOfficesContent: React.FC = () => {
         </main>
     );
 };
-
 export default AuditOfficesContent;

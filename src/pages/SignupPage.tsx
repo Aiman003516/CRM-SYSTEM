@@ -1,164 +1,163 @@
 // src/pages/SignupPage.tsx
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
-import { useNavigate } from 'react-router-dom';
+import { doc, setDoc, writeBatch, serverTimestamp, collection } from 'firebase/firestore';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 const SignupPage: React.FC = () => {
-    const { auth, db, firebaseFirestore } = useAuth();
+    const { auth, db } = useAuth();
     const navigate = useNavigate();
-    const [fullName, setFullName] = useState('');
+    const [searchParams] = useSearchParams();
+
+    // State for the form fields
+    const [firmName, setFirmName] = useState(''); 
+    const [nameAr, setNameAr] = useState('');
+    const [nameEn, setNameEn] = useState('');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [agreeTerms, setAgreeTerms] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [loading, setLoading] = useState<boolean>(false);
+    
+    // State to hold the selected plan from the URL
+    const [selectedPlan, setSelectedPlan] = useState('basic');
 
-    const handleSignup = async (e: React.FormEvent) => {
+    // useEffect to read the plan from the URL when the component loads
+    useEffect(() => {
+        const planFromUrl = searchParams.get('plan');
+        if (planFromUrl && ['basic', 'pro', 'premium'].includes(planFromUrl)) {
+            setSelectedPlan(planFromUrl);
+        }
+        // If no plan is in the URL, it defaults to 'basic'
+    }, [searchParams]);
+
+
+    const handleFirmSignup = async (e: React.FormEvent) => {
         e.preventDefault();
         setError(null);
-        setLoading(true);
 
+        if (!firmName.trim()) {
+            setError('يرجى إدخال اسم الشركة.');
+            return;
+        }
         if (password !== confirmPassword) {
             setError('كلمة المرور وتأكيد كلمة المرور غير متطابقتين.');
-            setLoading(false);
+            return;
+        }
+        if (!agreeTerms) {
+            setError('يجب الموافقة على شروط الخدمة.');
             return;
         }
 
-        // Other validations...
-
-        if (!auth || !db || !firebaseFirestore) {
-            setError('خطأ: خدمات Firebase غير متوفرة.');
-            setLoading(false);
-            return;
-        }
+        setLoading(true);
+        console.log(`Starting firm signup process for plan: ${selectedPlan}`);
 
         try {
             const userCredential = await createUserWithEmailAndPassword(auth, email, password);
             const user = userCredential.user;
+            await updateProfile(user, { displayName: nameEn });
 
-            if (user) {
-                await updateProfile(user, { displayName: fullName });
-                await firebaseFirestore.setDoc(firebaseFirestore.doc(firebaseFirestore.collection(db, 'users'), user.uid), {
-                    fullName: fullName,
-                    email: email,
-                    createdAt: firebaseFirestore.serverTimestamp(),
-                    profilePictureUrl: user.photoURL || 'https://via.placeholder.com/112/cccccc/FFFFFF?text=User'
-                });
-            }
-            // On successful signup, the user is automatically logged in.
-            // The routing logic in App.tsx will redirect to '/dashboard'.
+            const batch = writeBatch(db);
+
+            // Create the Firm Document, now with the correct subscriptionType
+            const firmRef = doc(collection(db, 'firms')); 
+            batch.set(firmRef, {
+                firmName: firmName,
+                subscriptionType: selectedPlan, // <-- USE THE SELECTED PLAN HERE
+                createdAt: serverTimestamp(),
+                ownerUid: user.uid
+            });
+
+            // Create the Super Admin Role for this Firm
+            const roleRef = doc(collection(db, 'roles')); 
+            batch.set(roleRef, {
+                name: 'Super Admin',
+                firmId: firmRef.id, 
+                permissions: { 
+                    clients: 'write', users: 'write', reps: 'write',
+                    offices: 'write', auditOffices: 'write', tasks: 'write',
+                    reports: 'read', roles: 'write',
+                }
+            });
+
+            // Create the User's Document in Firestore
+            const userRef = doc(db, 'users', user.uid);
+            batch.set(userRef, {
+                nameAr: nameAr, nameEn: nameEn, email: email,
+                firmId: firmRef.id,
+                roleId: roleRef.id,
+                status: 'Active',
+                startDate: new Date().toISOString().split('T')[0],
+                jobTitle: 'Administrator',
+                phone: '',
+            });
+
+            await batch.commit();
+            console.log("Batch committed successfully!");
+
+            navigate('/dashboard');
+
         } catch (err: any) {
-            console.error('Error during registration:', err.message, err.code);
-            let errorMessage = 'فشل إنشاء الحساب. يرجى المحاولة مرة أخرى.';
-            if (err.code === 'auth/email-already-in-use') {
-                errorMessage = 'هذا البريد الإلكتروني مسجل بالفعل. يرجى تسجيل الدخول.';
-            } else if (err.code === 'auth/weak-password') {
-                errorMessage = 'كلمة المرور ضعيفة جداً. يرجى اختيار كلمة مرور أقوى.';
-            }
-            setError(errorMessage);
+            console.error("ERROR during signup process:", err);
+            setError(`An error occurred: ${err.message}`);
         } finally {
             setLoading(false);
         }
     };
 
-    return (
-        <div className="bg-primary-light flex items-center justify-center min-h-screen p-4 sm:p-6 md:p-8 font-tajawal">
-            <div className="bg-white p-6 sm:p-8 md:p-10 rounded-lg shadow-lg w-full max-w-sm sm:max-w-md lg:max-w-lg text-right relative">
-                {/* <button
-                    type="button"
-                    onClick={() => navigate(-1)} // Go back
-                    className="absolute top-4 right-4 text-primary-dark hover:text-primary-medium transition-colors text-sm sm:text-base font-medium flex items-center"
-                    aria-label="العودة"
-                >
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5 ml-1">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-                    </svg>
-                    العودة
-                </button> */}
+    // Helper to display a user-friendly plan name
+    const getPlanDisplayName = (plan: string) => {
+        if (plan === 'pro') return 'الاحترافية';
+        if (plan === 'premium') return 'المميزة';
+        return 'الأساسية';
+    };
 
-                <h2 className="text-2xl sm:text-3xl font-bold text-center text-primary-dark mb-2 mt-8">إنشاء حساب</h2>
-                <p className="text-center text-text-dark text-sm sm:text-base mb-6">
-                    أو <button type="button" onClick={() => navigate('/login', { replace: true })} className="text-primary-medium hover:underline">تسجيل الدخول إلى حسابك الحالي</button>
+    return (
+        <div className="bg-primary-light flex items-center justify-center min-h-screen p-4 font-tajawal">
+            <div className="bg-white p-8 rounded-lg shadow-lg w-full max-w-lg text-right">
+                <h2 className="text-3xl font-bold text-center text-primary-dark mb-1">إنشاء حساب شركة جديد</h2>
+                <p className="text-center text-lg text-primary-medium mb-6">
+                    أنت على وشك الاشتراك في الخطة <span className="font-bold">{getPlanDisplayName(selectedPlan)}</span>.
                 </p>
 
-                <form onSubmit={handleSignup}>
-                    {/* Form fields are unchanged */}
-                    <div className="mb-4">
-                        <label htmlFor="fullName" className="block text-text-dark text-base sm:text-lg font-medium mb-2">الاسم الكامل</label>
-                        <input
-                            type="text"
-                            id="fullName"
-                            value={fullName}
-                            onChange={(e) => setFullName(e.target.value)}
-                            required
-                            className="w-full p-2.5 sm:p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-medium text-right text-text-dark text-sm sm:text-base"
-                            autoComplete="name"
-                        />
+                <form onSubmit={handleFirmSignup} className="space-y-4">
+                    {/* ... (The rest of the form JSX remains the same) ... */}
+                    <div>
+                        <label htmlFor="firmName" className="block text-text-dark font-medium mb-2">اسم الشركة</label>
+                        <input type="text" id="firmName" value={firmName} onChange={(e) => setFirmName(e.target.value)} required className="w-full p-3 border rounded-md" />
                     </div>
-                    <div className="mb-4">
-                        <label htmlFor="email" className="block text-text-dark text-base sm:text-lg font-medium mb-2">البريد الإلكتروني</label>
-                        <input
-                            type="email"
-                            id="email"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            required
-                            className="w-full p-2.5 sm:p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-medium text-right text-text-dark text-sm sm:text-base"
-                            autoComplete="email"
-                        />
+                    <div>
+                        <label htmlFor="nameAr" className="block text-text-dark font-medium mb-2">الاسم (عربي)</label>
+                        <input type="text" id="nameAr" value={nameAr} onChange={(e) => setNameAr(e.target.value)} required className="w-full p-3 border rounded-md" />
                     </div>
-                    <div className="mb-4">
-                        <label htmlFor="password" className="block text-text-dark text-base sm:text-lg font-medium mb-2">كلمة المرور</label>
-                        <input
-                            type="password"
-                            id="password"
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            required
-                            className="w-full p-2.5 sm:p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-medium text-right text-text-dark text-sm sm:text-base"
-                            autoComplete="new-password"
-                        />
+                    <div>
+                        <label htmlFor="nameEn" className="block text-text-dark font-medium mb-2">الاسم (انجليزي)</label>
+                        <input type="text" id="nameEn" value={nameEn} onChange={(e) => setNameEn(e.target.value)} required className="w-full p-3 border rounded-md" />
                     </div>
-                    <div className="mb-6">
-                        <label htmlFor="confirmPassword" className="block text-text-dark text-base sm:text-lg font-medium mb-2">تأكيد كلمة المرور</label>
-                        <input
-                            type="password"
-                            id="confirmPassword"
-                            value={confirmPassword}
-                            onChange={(e) => setConfirmPassword(e.target.value)}
-                            required
-                            className="w-full p-2.5 sm:p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-medium text-right text-text-dark text-sm sm:text-base"
-                            autoComplete="new-password"
-                        />
+                    <div>
+                        <label htmlFor="email" className="block text-text-dark font-medium mb-2">البريد الإلكتروني</label>
+                        <input type="email" id="email" value={email} onChange={(e) => setEmail(e.target.value)} required className="w-full p-3 border rounded-md" />
                     </div>
-                    <div className="mb-6 sm:mb-8 flex items-center justify-start">
-                        <input type="checkbox" id="agreeTerms" checked={agreeTerms} onChange={(e) => setAgreeTerms(e.target.checked)} required className="form-checkbox h-4 w-4 sm:h-5 sm:w-5 rounded focus:ring-primary-medium mr-2 ml-1" />
-                        <label htmlFor="agreeTerms" className="text-text-dark text-xs sm:text-sm cursor-pointer ml-1">أوافق على </label>
-                        <a href="#" className="text-primary-medium hover:underline text-xs sm:text-sm">شروط الخدمة</a>
-                        <span className="text-text-dark text-xs sm:text-sm mr-1 ml-1"> و </span>
-                        <a href="#" className="text-primary-medium hover:underline text-xs sm:text-sm">سياسة الخصوصية</a>
+                    <div>
+                        <label htmlFor="password" className="block text-text-dark font-medium mb-2">كلمة المرور</label>
+                        <input type="password" id="password" value={password} onChange={(e) => setPassword(e.target.value)} required className="w-full p-3 border rounded-md" />
                     </div>
-                    {error && <p className="text-red-500 text-sm text-center mb-4">{error}</p>}
-                    <button type="submit" className="w-full bg-primary-medium text-text-light font-bold cursor-pointer py-2.5 sm:py-3 px-4 rounded-md hover:bg-primary-medium-hover" disabled={loading}>
-                        {loading ? 'جاري إنشاء الحساب...' : 'إنشاء حساب'}
+                    <div>
+                        <label htmlFor="confirmPassword" className="block text-text-dark font-medium mb-2">تأكيد كلمة المرور</label>
+                        <input type="password" id="confirmPassword" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required className="w-full p-3 border rounded-md" />
+                    </div>
+                    <div className="flex items-center">
+                        <input type="checkbox" id="agreeTerms" checked={agreeTerms} onChange={(e) => setAgreeTerms(e.target.checked)} required className="ml-2" />
+                        <label htmlFor="agreeTerms" className="text-text-dark text-sm">أوافق على <a href="#" className="text-primary-medium hover:underline">شروط الخدمة</a></label>
+                    </div>
+                    {error && <p className="text-red-500 text-sm text-center">{error}</p>}
+                    <button type="submit" className="w-full bg-primary-medium text-text-light font-bold py-3 rounded-md" disabled={loading}>
+                        {loading ? 'جاري إنشاء الحساب...' : 'إنشاء حساب الشركة'}
                     </button>
                 </form>
 
-                {/* Social Login Buttons Section - Added here */}
-                <div className="text-center text-text-dark my-4 sm:my-6 text-sm sm:text-base">
-                    أو التسجيل بواسطة
-                </div>
-
-                <div className="flex flex-col sm:flex-row justify-center space-y-2 sm:space-y-0 sm:space-x-2 space-x-reverse">
-                    <button type="button" className="flex items-center justify-center cursor-pointer w-full sm:w-1/2 social-button py-2.5 px-4 rounded-md border text-base font-medium hover:bg-gray-100 transition-colors duration-200">
-                        <i className="fa-brands fa-github text-xl ml-3"></i> GitHub
-                    </button>
-                    <button type="button" className="flex items-center justify-center w-full cursor-pointer sm:w-1/2 social-button py-2.5 px-4 rounded-md border text-base font-medium hover:bg-gray-100 transition-colors duration-200">
-                        <i className="fa-brands fa-twitter text-xl ml-3"></i> Twitter
-                    </button>
-                </div>
             </div>
         </div>
     );

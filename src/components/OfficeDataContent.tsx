@@ -1,8 +1,9 @@
 // src/components/OfficeDataContent.tsx
 import React, { useState, useEffect, useRef } from 'react';
-import { collection, getDocs, addDoc, doc, deleteDoc, writeBatch, updateDoc } from 'firebase/firestore';
+import { collection, getDocs, addDoc, doc, writeBatch, updateDoc, query, where } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
 import { db, storage } from '../firebase';
+import { useAuth } from '../context/AuthContext';
 
 interface Office {
     id: string;
@@ -14,9 +15,11 @@ interface Office {
     contactNumbers: string[];
     logoUrl?: string;
     logoPath?: string;
+    firmId: string;
 }
 
 const OfficeDataContent: React.FC = () => {
+    const { hasPermission, firmId, authLoading } = useAuth();
     const [offices, setOffices] = useState<Office[]>([]);
     const [isLoading, setIsLoading] = useState(false);
     const [selectedOfficeIds, setSelectedOfficeIds] = useState<string[]>([]);
@@ -28,21 +31,20 @@ const OfficeDataContent: React.FC = () => {
     const [logoFile, setLogoFile] = useState<File | null>(null);
     const [isOptionsOpen, setIsOptionsOpen] = useState(false);
     const optionsRef = useRef<HTMLDivElement>(null);
+    const canWrite = hasPermission('offices', 'write');
 
     useEffect(() => {
+        if (!firmId) return;
+
         const fetchOffices = async () => {
             setIsLoading(true);
-            try {
-                const querySnapshot = await getDocs(collection(db, "offices"));
-                setOffices(querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Office)));
-            } catch (err) {
-                console.error("Failed to fetch offices:", err);
-            } finally {
-                setIsLoading(false);
-            }
+            const q = query(collection(db, "offices"), where("firmId", "==", firmId));
+            const querySnapshot = await getDocs(q);
+            setOffices(querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Office)));
+            setIsLoading(false);
         };
         fetchOffices();
-    }, []);
+    }, [firmId]);
 
     useEffect(() => {
         const handleClickAway = (event: MouseEvent) => {
@@ -65,14 +67,8 @@ const OfficeDataContent: React.FC = () => {
         const officeToEdit = offices.find(o => o.id === selectedOfficeIds[0]);
         if (officeToEdit) {
             setEditingOffice(officeToEdit);
-            setFormData({
-                nameAr: officeToEdit.nameAr,
-                nameEn: officeToEdit.nameEn,
-                addressAr: officeToEdit.addressAr,
-                addressEn: officeToEdit.addressEn,
-                email: officeToEdit.email,
-                contactNumbers: officeToEdit.contactNumbers.length > 0 ? officeToEdit.contactNumbers : [''],
-            });
+            const { id, firmId, logoUrl, logoPath, ...editableData } = officeToEdit;
+            setFormData(editableData);
             setLogoFile(null);
             setIsFormOpen(true);
             setIsOptionsOpen(false);
@@ -111,6 +107,8 @@ const OfficeDataContent: React.FC = () => {
 
     const handleFormSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!firmId) return;
+
         setIsLoading(true);
         let logoUrl = editingOffice?.logoUrl || '';
         let logoPath = editingOffice?.logoPath || '';
@@ -119,19 +117,19 @@ const OfficeDataContent: React.FC = () => {
                 if (editingOffice?.logoPath) {
                     await deleteObject(ref(storage, editingOffice.logoPath));
                 }
-                logoPath = `office_logos/${Date.now()}_${logoFile.name}`;
+                logoPath = `office_logos/${firmId}/${Date.now()}_${logoFile.name}`;
                 const uploadRef = ref(storage, logoPath);
                 await uploadBytes(uploadRef, logoFile);
                 logoUrl = await getDownloadURL(uploadRef);
             }
-            const officeData = { ...formData, logoUrl, logoPath };
+            const officeData = { ...formData, logoUrl, logoPath, firmId: firmId };
             if (editingOffice) {
                 const officeRef = doc(db, "offices", editingOffice.id);
                 await updateDoc(officeRef, officeData);
                 setOffices(offices.map(o => o.id === editingOffice.id ? { id: editingOffice.id, ...officeData } : o));
             } else {
                 const docRef = await addDoc(collection(db, "offices"), officeData);
-                setOffices(prev => [...prev, { id: docRef.id, ...officeData }]);
+                setOffices(prev => [...prev, { id: docRef.id, ...officeData } as Office]);
             }
             setIsFormOpen(false);
         } catch (err) {
@@ -158,6 +156,9 @@ const OfficeDataContent: React.FC = () => {
     const handleSelectOffice = (id: string) => setSelectedOfficeIds(prev => prev.includes(id) ? prev.filter(pId => pId !== id) : [...prev, id]);
     const isAllSelected = offices.length > 0 && selectedOfficeIds.length === offices.length;
 
+    if (authLoading) return <div className="p-8 text-center">Loading...</div>;
+    if (!hasPermission('offices', 'read')) return <div className="p-8 text-center text-red-500">ليس لديك الصلاحية لعرض هذه الصفحة.</div>;
+
     return (
         <main className="flex-1">
             <div className="bg-white rounded-lg shadow-lg p-6 border border-card-border">
@@ -171,20 +172,20 @@ const OfficeDataContent: React.FC = () => {
                                 </button>
                                 {isOptionsOpen && (
                                     <div className="absolute top-full right-0 mt-2 w-48 bg-white rounded-md shadow-lg z-20 border">
-                                        <button onClick={openEditModal} disabled={selectedOfficeIds.length !== 1} className="w-full text-right block px-4 py-2 text-sm hover:bg-gray-100 disabled:opacity-50">تعديل</button>
-                                        <button onClick={handleDeleteSelected} className="w-full text-right block px-4 py-2 text-sm text-red-600 hover:bg-gray-100">حذف</button>
+                                        <button onClick={openEditModal} disabled={selectedOfficeIds.length !== 1 || !canWrite} className="w-full text-right block px-4 py-2 text-sm hover:bg-gray-100 disabled:opacity-50">تعديل</button>
+                                        <button onClick={handleDeleteSelected} disabled={!canWrite} className="w-full text-right block px-4 py-2 text-sm text-red-600 hover:bg-gray-100 disabled:opacity-50">حذف</button>
                                     </div>
                                 )}
                              </div>
                         )}
                     </div>
-                    <button onClick={openAddNewModal} className="bg-primary-dark text-white py-2 px-4 rounded-lg font-bold">إضافةمكتب جديد</button>
+                    <button onClick={openAddNewModal} disabled={!canWrite} className="bg-primary-dark text-white py-2 px-4 rounded-lg font-bold disabled:bg-gray-400">إضافة مكتب جديد</button>
                 </div>
                 <div className="overflow-x-auto">
                     <table className="min-w-full bg-white">
                         <thead className="bg-gray-100">
                             <tr>
-                                <th className="p-3 w-16 text-center"><input type="checkbox" checked={isAllSelected} onChange={handleSelectAll} /></th>
+                                <th className="p-3 w-16 text-center"><input type="checkbox" checked={isAllSelected} onChange={handleSelectAll} disabled={!canWrite} /></th>
                                 <th className="p-3 text-right">الشعار</th>
                                 <th className="p-3 text-right">الاسم</th>
                                 <th className="p-3 text-right">البريد الإلكتروني</th>
@@ -194,7 +195,7 @@ const OfficeDataContent: React.FC = () => {
                         <tbody>
                             {offices.map((office) => (
                                 <tr key={office.id} className={`border-b ${selectedOfficeIds.includes(office.id) ? 'bg-primary-light' : ''}`}>
-                                    <td className="p-3 w-16 text-center"><input type="checkbox" checked={selectedOfficeIds.includes(office.id)} onChange={() => handleSelectOffice(office.id)} /></td>
+                                    <td className="p-3 w-16 text-center"><input type="checkbox" checked={selectedOfficeIds.includes(office.id)} onChange={() => handleSelectOffice(office.id)} disabled={!canWrite} /></td>
                                     <td className="p-3">{office.logoUrl ? <img src={office.logoUrl} alt="logo" className="h-10 w-20 object-contain"/> : <div className="h-10 w-20 bg-gray-200 rounded"/>}</td>
                                     <td className="p-3">{office.nameAr} / {office.nameEn}</td>
                                     <td className="p-3">{office.email}</td>
@@ -207,10 +208,8 @@ const OfficeDataContent: React.FC = () => {
             </div>
 
             {isFormOpen && (
-                    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-start z-50 p-4">
-                    <div 
-                        className="bg-white/90 backdrop-blur-xl p-8 rounded-2xl shadow-2xl w-full max-w-xl border border-white/20 my-8 max-h-[90vh] overflow-y-auto"
-                        dir="rtl">
+                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-start z-50 p-4">
+                    <div className="bg-white/90 backdrop-blur-xl p-8 rounded-2xl shadow-2xl w-full max-w-xl border border-white/20 my-8 max-h-[90vh] overflow-y-auto" dir="rtl">
                         <h2 className="text-2xl font-bold text-primary-dark mb-6">{editingOffice ? 'تعديل مكتب' : 'إضافة مكتب جديد'}</h2>
                         <form onSubmit={handleFormSubmit} className="space-y-4">
                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
