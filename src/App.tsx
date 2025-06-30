@@ -23,7 +23,10 @@ import AuditOfficesContent from './components/AuditOfficesContent';
 import ProfileContent from './components/ProfileContent';
 import SettingsContent from './components/SettingsContent';
 import TasksContent from './components/TasksContent';
-import RolesManagementContent from './components/RolesManagementContent'; // <-- IMPORT NEW ROLES COMPONENT
+import RolesManagementContent from './components/RolesManagementContent';
+import AuditLogContent from './components/AuditLogContent';
+import BulkAddUsersPage from './components/BulkAddUsersPage'; // IMPORT ADDED
+
 
 // --- Route Protection ---
 const ProtectedRoute: React.FC<{ children: React.ReactElement }> = ({ children }) => {
@@ -37,8 +40,8 @@ const ProtectedRoute: React.FC<{ children: React.ReactElement }> = ({ children }
 const AdminRoute: React.FC<{ children: React.ReactElement }> = ({ children }) => {
     const { hasPermission, authLoading } = useAuth();
     if (authLoading) return <div className="p-8 text-center">Loading...</div>;
-    // Check if the user has permission to manage roles
-    if (!hasPermission('roles', 'read')) {
+    // Check if the user has permission to manage roles or users
+    if (!hasPermission('roles', 'write') && !hasPermission('users', 'write')) {
         return <Navigate to="/dashboard/overview" replace />;
     }
     return children;
@@ -72,11 +75,14 @@ const AppContent: React.FC = () => {
                 <Route path="clients/add" element={<ClientFormPage />} />
                 <Route path="clients/edit/:clientId" element={<ClientFormPage />} />
                 <Route path="users" element={<UsersDataContent />} />
+                {/* START OF MODIFIED SECTION */}
+                <Route path="users/bulk-add" element={<AdminRoute><BulkAddUsersPage /></AdminRoute>} />
+                {/* END OF MODIFIED SECTION */}
                 <Route path="reps" element={<RepsDataContent />} />
                 <Route path="audit-offices" element={<AuditOfficesContent />} />
                 <Route path="tasks" element={<TasksContent />} />
-                {/* NEW ADMIN-ONLY ROUTE */}
                 <Route path="roles-management" element={<AdminRoute><RolesManagementContent /></AdminRoute>} />
+                <Route path="audit-log" element={<AuditLogContent />} />
             </Route>
             
             {/* Fallback Route */}

@@ -3,7 +3,9 @@ import React, { useState, useEffect } from 'react';
 import { collection, getDocs, addDoc, doc, updateDoc, deleteDoc, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
+import { logAction } from '../utils/logHelper';
 
+// UPDATED: Added 'audit_log' to the list of possible permissions
 export interface Permissions {
     clients: 'write' | 'read' | 'none';
     users: 'write' | 'read' | 'none';
@@ -13,6 +15,7 @@ export interface Permissions {
     tasks: 'write' | 'read' | 'none';
     reports: 'read' | 'none';
     roles: 'write' | 'read' | 'none';
+    audit_log: 'read' | 'none'; // ADDED
 }
 
 export interface Role {
@@ -22,12 +25,15 @@ export interface Role {
     firmId: string;
 }
 
+// UPDATED: Added 'audit_log' to the initial state for new roles
 const initialPermissions: Permissions = {
     clients: 'none', users: 'none', reps: 'none',
     offices: 'none', auditOffices: 'none', tasks: 'none',
     reports: 'none', roles: 'none',
+    audit_log: 'none', // ADDED
 };
 
+// UPDATED: Added 'audit_log' as an option in the form for admins
 const permissionOptions: { key: keyof Permissions; label: string; levels: string[] }[] = [
     { key: 'clients', label: 'العملاء', levels: ['write', 'read', 'none'] },
     { key: 'users', label: 'المستخدمين', levels: ['write', 'read', 'none'] },
@@ -37,6 +43,7 @@ const permissionOptions: { key: keyof Permissions; label: string; levels: string
     { key: 'tasks', label: 'المهام', levels: ['write', 'read', 'none'] },
     { key: 'reports', label: 'التقارير', levels: ['read', 'none'] },
     { key: 'roles', label: 'إدارة الأدوار', levels: ['write', 'read', 'none'] },
+    { key: 'audit_log', label: 'السجل الرقابي', levels: ['read', 'none'] }, // ADDED
 ];
 
 const permissionTranslations: { [key: string]: string } = {
@@ -44,7 +51,7 @@ const permissionTranslations: { [key: string]: string } = {
 };
 
 const RolesManagementContent: React.FC = () => {
-    const { hasPermission, firmId, authLoading } = useAuth();
+    const { user, userProfile, hasPermission, firmId, authLoading } = useAuth();
     const [roles, setRoles] = useState<Role[]>([]);
     const [isLoading, setIsLoading] = useState(false);
     const [isFormOpen, setIsFormOpen] = useState(false);
@@ -80,7 +87,7 @@ const RolesManagementContent: React.FC = () => {
 
     const handleFormSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!firmId) return;
+        if (!firmId || !user || !userProfile) return;
         setIsLoading(true);
         
         try {
@@ -89,9 +96,11 @@ const RolesManagementContent: React.FC = () => {
                 const roleRef = doc(db, "roles", editingRole.id);
                 await updateDoc(roleRef, dataToSave);
                 setRoles(roles.map(r => r.id === editingRole.id ? { ...editingRole, ...dataToSave } : r));
+                await logAction(user.uid, userProfile.nameAr, firmId, 'UPDATE', 'Role', dataToSave.name);
             } else {
                 const docRef = await addDoc(collection(db, "roles"), dataToSave);
                 setRoles([...roles, { id: docRef.id, ...dataToSave } as Role]);
+                await logAction(user.uid, userProfile.nameAr, firmId, 'CREATE', 'Role', dataToSave.name);
             }
             setIsFormOpen(false);
         } catch (error) {
@@ -102,14 +111,19 @@ const RolesManagementContent: React.FC = () => {
     };
     
     const handleDeleteRole = async (roleId: string) => {
+        if (!firmId || !user || !userProfile) return;
+        const roleToDelete = roles.find(r => r.id === roleId);
+        if (!roleToDelete) return;
+
         if (window.confirm("هل أنت متأكد من حذف هذا الدور؟ لا يمكن التراجع عن هذا الإجراء.")) {
             await deleteDoc(doc(db, "roles", roleId));
+            await logAction(user.uid, userProfile.nameAr, firmId, 'DELETE', 'Role', roleToDelete.name);
             setRoles(roles.filter(r => r.id !== roleId));
         }
     };
 
     const handlePermissionChange = (key: keyof Permissions, value: string) => {
-        setFormData(prev => ({ ...prev, permissions: { ...prev.permissions, [key]: value }, }));
+        setFormData(prev => ({ ...prev, permissions: { ...prev.permissions, [key]: value as any } }));
     };
 
     if (authLoading) return <div className="p-8 text-center">Loading...</div>;

@@ -1,5 +1,6 @@
 // src/components/UsersDataContent.tsx
 import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom'; // IMPORT ADDED
 import { collection, getDocs, addDoc, doc, writeBatch, updateDoc, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
@@ -18,6 +19,7 @@ interface CrmUser {
 }
 
 const UsersDataContent: React.FC = () => {
+    const navigate = useNavigate(); // HOOK ADDED
     const { hasPermission, firmId, authLoading } = useAuth();
     const [users, setUsers] = useState<CrmUser[]>([]);
     const [roles, setRoles] = useState<Role[]>([]);
@@ -92,8 +94,6 @@ const UsersDataContent: React.FC = () => {
         e.preventDefault();
         if (!firmId) return;
 
-        // NOTE: This form only adds a user to Firestore. A complete "Invite" system
-        // would also need to create an authentication account or send an email.
         const dataToSave = { ...formData, firmId: firmId };
 
         if (editingUser) {
@@ -142,10 +142,23 @@ const UsersDataContent: React.FC = () => {
                             </div>
                         )}
                     </div>
-                    <button onClick={openAddNewModal} disabled={!canWrite} className="bg-primary-dark text-white py-2 px-4 rounded-lg flex items-center space-x-2 space-x-reverse font-bold disabled:bg-gray-400">
-                         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" /></svg>
-                        <span>إضافة مستخدم</span>
-                    </button>
+                    {/* START OF MODIFIED SECTION */}
+                    <div className="flex items-center gap-x-2">
+                        <button 
+                            onClick={() => navigate('/dashboard/users/bulk-add')}
+                            disabled={!canWrite} 
+                            className="bg-primary-medium text-white py-2 px-4 rounded-lg flex items-center space-x-2 space-x-reverse font-bold disabled:bg-gray-400">
+                            <span>إضافة دفعة واحدة</span>
+                        </button>
+                        <button 
+                            onClick={openAddNewModal} 
+                            disabled={!canWrite} 
+                            className="bg-primary-dark text-white py-2 px-4 rounded-lg flex items-center space-x-2 space-x-reverse font-bold disabled:bg-gray-400">
+                             <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" /></svg>
+                            <span>إضافة مستخدم</span>
+                        </button>
+                    </div>
+                    {/* END OF MODIFIED SECTION */}
                 </div>
                 <div className="overflow-x-auto">
                     <table className="min-w-full bg-white">

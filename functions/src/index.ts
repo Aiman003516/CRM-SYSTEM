@@ -1,32 +1,117 @@
-/**
- * Import function triggers from their respective submodules:
- *
- * import {onCall} from "firebase-functions/v2/https";
- * import {onDocumentWritten} from "firebase-functions/v2/firestore";
- *
- * See a full list of supported triggers at https://firebase.google.com/docs/functions
- */
+// functions/src/index.ts (FULLY CORRECTED)
 
-import {setGlobalOptions} from "firebase-functions";
-import {onRequest} from "firebase-functions/https";
+import { onCall, HttpsError } from "firebase-functions/v2/https";
 import * as logger from "firebase-functions/logger";
+import * as admin from "firebase-admin";
 
-// Start writing functions
-// https://firebase.google.com/docs/functions/typescript
+admin.initializeApp();
 
-// For cost control, you can set the maximum number of containers that can be
-// running at the same time. This helps mitigate the impact of unexpected
-// traffic spikes by instead downgrading performance. This limit is a
-// per-function limit. You can override the limit for each function using the
-// `maxInstances` option in the function's options, e.g.
-// `onRequest({ maxInstances: 5 }, (req, res) => { ... })`.
-// NOTE: setGlobalOptions does not apply to functions using the v1 API. V1
-// functions should each use functions.runWith({ maxInstances: 10 }) instead.
-// In the v1 API, each function can only serve one request per container, so
-// this will be the maximum concurrent request count.
-setGlobalOptions({ maxInstances: 10 });
+// Helper to generate a random temporary password
+const generateTempPassword = () => {
+  return Math.random().toString(36).slice(-8);
+};
 
-// export const helloWorld = onRequest((request, response) => {
-//   logger.info("Hello logs!", {structuredData: true});
-//   response.send("Hello from Firebase!");
-// });
+export const bulkAddUsers = onCall(async (request) => {
+  // 1. Authentication & Authorization Check
+  if (!request.auth) {
+    logger.error("Function called while not authenticated.");
+    throw new HttpsError(
+      "unauthenticated",
+      "The function must be called while authenticated."
+    );
+  }
+
+  const actorUid = request.auth.uid;
+  const userDoc = await admin.firestore().collection("users").doc(actorUid).get();
+  const userProfile = userDoc.data();
+
+  if (!userProfile || !userProfile.firmId) {
+    logger.error(`User profile or firmId not found for UID: ${actorUid}`);
+    throw new HttpsError(
+      "failed-precondition",
+      "User profile or firmId not found."
+    );
+  }
+
+  const firmId = userProfile.firmId;
+  const firmDoc = await admin.firestore().collection("firms").doc(firmId).get();
+  
+  // THIS IS THE CORRECTED LINE:
+  const firmName = firmDoc.exists ? firmDoc.data()?.firmName : "Your Company";
+  
+  const usersToAdd: Array<{ nameAr: string, nameEn: string, email: string, roleName:string }> = request.data.users;
+
+  if (!usersToAdd || !Array.isArray(usersToAdd)) {
+    logger.error("Invalid argument: users array not provided.", { data: request.data });
+    throw new HttpsError(
+        "invalid-argument",
+        "The function must be called with an array of users."
+    );
+  }
+  
+  const results = [];
+  const rolesCache: { [key: string]: string } = {};
+
+  for (const user of usersToAdd) {
+    try {
+      // 2. Find the Role ID from the Role Name
+      let roleId = rolesCache[user.roleName];
+      if (!roleId) {
+        const rolesQuery = await admin.firestore().collection("roles")
+            .where("firmId", "==", firmId)
+            .where("name", "==", user.roleName)
+            .limit(1).get();
+            
+        if (rolesQuery.empty) {
+            throw new Error(`Role '${user.roleName}' not found.`);
+        }
+        roleId = rolesQuery.docs[0].id;
+        rolesCache[user.roleName] = roleId;
+      }
+
+      // 3. Create Firebase Auth User
+      const tempPassword = generateTempPassword();
+      const userRecord = await admin.auth().createUser({
+        email: user.email,
+        password: tempPassword,
+        displayName: user.nameEn,
+        emailVerified: false,
+      });
+
+      // 4. Create Firestore User Document
+      await admin.firestore().collection("users").doc(userRecord.uid).set({
+        nameAr: user.nameAr,
+        nameEn: user.nameEn,
+        email: user.email,
+        firmId: firmId,
+        roleId: roleId,
+        status: "Active",
+        startDate: new Date().toISOString().split('T')[0],
+        jobTitle: "Employee",
+        phone: "",
+      });
+
+      // 5. Trigger Invitation Email (using Trigger Email Extension)
+      await admin.firestore().collection("mail").add({
+        to: user.email,
+        template: {
+          name: "user_invitation",
+          data: {
+            name: user.nameEn,
+            firmName: firmName,
+            loginUrl: "https://your-app-domain.com/login", // IMPORTANT: Change this URL
+            email: user.email,
+            password: tempPassword,
+          },
+        },
+      });
+
+      results.push({ email: user.email, status: "success" });
+    } catch (error: any) {
+      logger.error(`Failed to process user ${user.email}:`, error);
+      results.push({ email: user.email, status: "error", reason: error.message });
+    }
+  }
+
+  return { results };
+});

@@ -8,7 +8,7 @@ import { getStorage, type FirebaseStorage } from 'firebase/storage';
 // Your web app's Firebase configuration
 // IMPORTANT: You MUST replace these placeholder values with your actual Firebase config
 const firebaseConfig: FirebaseOptions = {
-  apiKey: "AIzaSyBeZIGpenBwnZyt1U7HBfwupK9eS5tv8aw",
+   apiKey: "AIzaSyBeZIGpenBwnZyt1U7HBfwupK9eS5tv8aw",
   authDomain: "crm-c-647ef.firebaseapp.com",
   projectId: "crm-c-647ef",
   storageBucket: "crm-c-647ef.firebasestorage.app",
@@ -16,6 +16,8 @@ const firebaseConfig: FirebaseOptions = {
   appId: "1:956267302652:web:7f807a9cc156307dbe5179",
   measurementId: "G-SBSTHCM0WL"
 };
+
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
 // Initialize Firebase App
 const app: FirebaseApp = initializeApp(firebaseConfig);
 
