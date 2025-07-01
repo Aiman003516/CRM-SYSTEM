@@ -1,7 +1,7 @@
-// src/context/AuthContext.tsx
-import React, { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
+// src/context/AuthContext.tsx (CORRECTED AND OPTIMIZED)
+import React, { createContext, useContext, useState, useEffect, type ReactNode, useCallback } from 'react';
 import { onAuthStateChanged, type User, signOut, type Auth } from 'firebase/auth';
-import { Firestore, doc, getDoc, collection, query, where, onSnapshot, updateDoc, orderBy } from 'firebase/firestore';
+import { Firestore, doc, getDoc, collection, query, where, onSnapshot, writeBatch, orderBy, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import type { Permissions } from '../components/RolesManagementContent';
 
@@ -70,15 +70,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                     if (profile.roleId) {
                         const roleDocRef = doc(db, 'roles', profile.roleId);
                         const roleDoc = await getDoc(roleDocRef);
-                        // Security check: ensure the role belongs to the same firm as the user
                         if (roleDoc.exists() && roleDoc.data().firmId === profile.firmId) {
                             setPermissions(roleDoc.data().permissions as Permissions);
                         } else {
-                            setPermissions(null); // Role not found or mismatch
+                            setPermissions(null);
                         }
                     }
 
-                    // Notifications are also filtered by firmId for security
                     const q = query(
                         collection(db, "notifications"), 
                         where("userId", "==", currentUser.uid),
@@ -110,30 +108,34 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         };
     }, []);
 
-    const hasPermission = (resource: keyof Permissions, level: 'read' | 'write'): boolean => {
+    const hasPermission = useCallback((resource: keyof Permissions, level: 'read' | 'write'): boolean => {
         if (!permissions) return false;
         const userPermission = permissions[resource];
         if (level === 'read') return userPermission === 'read' || userPermission === 'write';
         if (level === 'write') return userPermission === 'write';
         return false;
-    };
+    }, [permissions]);
     
-    const logout = async () => await signOut(auth);
+    const logout = useCallback(async () => await signOut(auth), []);
 
-    const markNotificationAsRead = async (id: string) => {
-        await updateDoc(doc(db, 'notifications', id), { isRead: true });
-    };
+    const markNotificationAsRead = useCallback(async (id: string) => {
+        const notifRef = doc(db, 'notifications', id);
+        await updateDoc(notifRef, { isRead: true });
+    }, []);
 
-    const markAllNotificationsAsRead = async () => {
-        if (!user) return;
+    const markAllNotificationsAsRead = useCallback(async () => {
         const unreadNotifications = notifications.filter(n => !n.isRead);
-        for (const notification of unreadNotifications) {
+        if (unreadNotifications.length === 0) return;
+
+        const batch = writeBatch(db);
+        unreadNotifications.forEach(notification => {
             const notifRef = doc(db, 'notifications', notification.id);
-            await updateDoc(notifRef, { isRead: true });
-        }
-    };
+            batch.update(notifRef, { isRead: true });
+        });
+        await batch.commit();
+    }, [notifications]);
     
-    const refreshUserProfile = async () => {
+    const refreshUserProfile = useCallback(async () => {
         if (user) {
             const userDocRef = doc(db, 'users', user.uid);
             const docSnap = await getDoc(userDocRef);
@@ -150,7 +152,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 }
             }
         }
-    };
+    }, [user]);
 
     const value = {
         user, userProfile, firmId, permissions, authLoading, notifications,
