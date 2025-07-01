@@ -5,7 +5,6 @@ import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { logAction } from '../utils/logHelper';
 
-// UPDATED: Added 'audit_log' to the list of possible permissions
 export interface Permissions {
     clients: 'write' | 'read' | 'none';
     users: 'write' | 'read' | 'none';
@@ -15,7 +14,7 @@ export interface Permissions {
     tasks: 'write' | 'read' | 'none';
     reports: 'read' | 'none';
     roles: 'write' | 'read' | 'none';
-    audit_log: 'read' | 'none'; // ADDED
+    audit_log: 'read' | 'none';
 }
 
 export interface Role {
@@ -25,15 +24,13 @@ export interface Role {
     firmId: string;
 }
 
-// UPDATED: Added 'audit_log' to the initial state for new roles
 const initialPermissions: Permissions = {
     clients: 'none', users: 'none', reps: 'none',
     offices: 'none', auditOffices: 'none', tasks: 'none',
     reports: 'none', roles: 'none',
-    audit_log: 'none', // ADDED
+    audit_log: 'none',
 };
 
-// UPDATED: Added 'audit_log' as an option in the form for admins
 const permissionOptions: { key: keyof Permissions; label: string; levels: string[] }[] = [
     { key: 'clients', label: 'العملاء', levels: ['write', 'read', 'none'] },
     { key: 'users', label: 'المستخدمين', levels: ['write', 'read', 'none'] },
@@ -43,7 +40,7 @@ const permissionOptions: { key: keyof Permissions; label: string; levels: string
     { key: 'tasks', label: 'المهام', levels: ['write', 'read', 'none'] },
     { key: 'reports', label: 'التقارير', levels: ['read', 'none'] },
     { key: 'roles', label: 'إدارة الأدوار', levels: ['write', 'read', 'none'] },
-    { key: 'audit_log', label: 'السجل الرقابي', levels: ['read', 'none'] }, // ADDED
+    { key: 'audit_log', label: 'السجل الرقابي', levels: ['read', 'none'] },
 ];
 
 const permissionTranslations: { [key: string]: string } = {
@@ -51,7 +48,7 @@ const permissionTranslations: { [key: string]: string } = {
 };
 
 const RolesManagementContent: React.FC = () => {
-    const { user, userProfile, hasPermission, firmId, authLoading } = useAuth();
+    const { user, userProfile, hasPermission, firmId, authLoading, updateCurrentPermissions } = useAuth();
     const [roles, setRoles] = useState<Role[]>([]);
     const [isLoading, setIsLoading] = useState(false);
     const [isFormOpen, setIsFormOpen] = useState(false);
@@ -77,7 +74,7 @@ const RolesManagementContent: React.FC = () => {
     const openForm = (role: Role | null = null) => {
         if (role) {
             setEditingRole(role);
-            setFormData({ name: role.name, permissions: role.permissions });
+            setFormData({ name: role.name, permissions: { ...initialPermissions, ...role.permissions } });
         } else {
             setEditingRole(null);
             setFormData({ name: '', permissions: initialPermissions });
@@ -102,6 +99,9 @@ const RolesManagementContent: React.FC = () => {
                 setRoles([...roles, { id: docRef.id, ...dataToSave } as Role]);
                 await logAction(user.uid, userProfile.nameAr, firmId, 'CREATE', 'Role', dataToSave.name);
             }
+            
+            updateCurrentPermissions(dataToSave.permissions);
+            
             setIsFormOpen(false);
         } catch (error) {
             console.error("Error saving role:", error);
@@ -153,8 +153,9 @@ const RolesManagementContent: React.FC = () => {
                                         العملاء: {permissionTranslations[role.permissions.clients]}, المستخدمين: {permissionTranslations[role.permissions.users]}
                                     </td>
                                     <td className="py-3 px-4 text-center space-x-2 space-x-reverse">
+                                        {/* --- UPDATED: Safety check removed from buttons --- */}
                                         <button onClick={() => openForm(role)} disabled={!canWrite} className="text-blue-600 hover:underline disabled:text-gray-400">تعديل</button>
-                                        <button onClick={() => handleDeleteRole(role.id)} disabled={!canWrite || role.name === 'Super Admin'} className="text-red-600 hover:underline disabled:text-gray-400">حذف</button>
+                                        <button onClick={() => handleDeleteRole(role.id)} disabled={!canWrite} className="text-red-600 hover:underline disabled:text-gray-400">حذف</button>
                                     </td>
                                 </tr>
                             ))}
@@ -176,6 +177,7 @@ const RolesManagementContent: React.FC = () => {
                                     onChange={e => setFormData(p => ({ ...p, name: e.target.value }))}
                                     className="w-full mt-1 p-2 border rounded-lg"
                                     required
+                                    // --- UPDATED: Safety check removed from input ---
                                 />
                             </div>
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -186,6 +188,7 @@ const RolesManagementContent: React.FC = () => {
                                             value={formData.permissions[option.key]}
                                             onChange={e => handlePermissionChange(option.key, e.target.value)}
                                             className="w-full mt-1 p-2 border rounded-lg bg-white"
+                                            // --- UPDATED: Safety check removed from select ---
                                         >
                                             {option.levels.map(level => (
                                                 <option key={level} value={level}>{permissionTranslations[level]}</option>

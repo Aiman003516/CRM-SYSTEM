@@ -1,9 +1,9 @@
 // src/components/Sidebar.tsx
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
-// SVG Icon Components
+// --- ICONS (No changes) ---
 const HomeIcon = () => <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>;
 const OfficeIcon = () => <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h6m-6 4h6m-6 4h6" /></svg>;
 const ClientsIcon = () => <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.653-.122-1.28-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.653.122-1.28.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>;
@@ -12,58 +12,69 @@ const RepsIcon = () => <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-
 const AuditIcon = () => <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>;
 const TasksIcon = () => <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" /></svg>;
 const ReportsIcon = () => <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>;
-const RolesIcon = () => <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M15 21a6 6 0 00-9-5.197M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>;
+const RolesIcon = () => <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M15 21a6 6 0 00-9-5.197M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>;
 const AuditLogIcon = () => <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>;
 
-
-const NavItem: React.FC<{ to: string; icon: React.ReactNode; label: string }> = ({ to, icon, label }) => {
-    const activeStyle = {
-        backgroundColor: 'var(--color-primary-medium)',
-        color: 'var(--color-text-light)'
-    };
+const NavItem: React.FC<{ to: string; icon: React.ReactNode; label: string; isOpen: boolean }> = ({ to, icon, label, isOpen }) => {
+    const location = useLocation();
+    const isActive = location.pathname.startsWith(to);
 
     return (
         <li>
             <NavLink
                 to={to}
-                className="flex items-center space-x-4 space-x-reverse py-3 px-4 rounded-lg transition-colors duration-200 hover:bg-primary-medium hover:text-text-light"
-                style={({ isActive }) => isActive ? activeStyle : {}}
+                className={`flex items-center p-3 my-1 rounded-lg transition-colors duration-200 text-primary-light/80 hover:bg-white/10 relative ${
+                    isOpen ? 'space-x-4 space-x-reverse' : 'justify-center'
+                } ${
+                    isActive ? 'bg-primary-medium text-white font-semibold shadow-inner' : ''
+                }`}
             >
+                {isActive && <div className="absolute right-0 top-0 h-full w-1 bg-primary-light rounded-r-full"></div>}
                 {icon}
-                <span className="font-medium">{label}</span>
+                {/* --- UPDATED: Conditionally hiding the span with 'hidden' class --- */}
+                <span className={`font-medium whitespace-nowrap ${isOpen ? 'block' : 'hidden'}`}>{label}</span>
             </NavLink>
         </li>
     );
 };
 
-const Sidebar: React.FC = () => {
+const Sidebar: React.FC<{ isOpen: boolean }> = ({ isOpen }) => {
     const { logout, hasPermission } = useAuth();
 
     return (
-        <aside className="w-64 bg-primary-dark text-primary-light flex-shrink-0 flex flex-col p-4 shadow-2xl">
-            <div className="text-center py-4 mb-4">
-                <h1 className="text-3xl font-bold text-text-light">دفاتر</h1>
-                <p className="text-sm text-primary-light mt-1">نظام إدارة علاقات العملاء</p>
+        <aside className={`h-full bg-gradient-to-b from-primary-dark to-[#0a2d2e] text-primary-light flex-shrink-0 flex flex-col shadow-2xl transition-all duration-300 ease-in-out overflow-hidden ${isOpen ? 'w-64' : 'w-20'}`}>
+            <div className={`text-center py-6 border-b border-primary-medium/20 transition-all duration-300 ${isOpen ? 'mb-4 px-4' : 'mb-2 px-2'}`}>
+                <h1 className={`font-bold text-white tracking-wider transition-all duration-300 ${isOpen ? 'text-4xl' : 'text-xl'}`} style={{ textShadow: '0 2px 4px rgba(0,0,0,0.5)' }}>
+                    {isOpen ? 'دفاتر' : 'D'}
+                </h1>
+                <p className={`text-sm text-primary-light/60 mt-1 ${isOpen ? 'block' : 'hidden'}`}>
+                    نظام إدارة علاقات العملاء
+                </p>
             </div>
-            <nav className="flex-1 overflow-y-auto custom-scrollbar -mr-2 pr-2">
-                <ul className="space-y-2">
-                    <NavItem to="/dashboard/overview" icon={<HomeIcon />} label="نظرة عامة" />
-                    {hasPermission('reports', 'read') && <NavItem to="/dashboard/reports" icon={<ReportsIcon />} label="التقارير" />}
-                    {hasPermission('audit_log', 'read') && <NavItem to="/dashboard/audit-log" icon={<AuditLogIcon />} label="السجل الرقابي" />}
-                    <hr className="my-3 border-primary-medium" />
-                    {hasPermission('offices', 'read') && <NavItem to="/dashboard/office-data" icon={<OfficeIcon />} label="بيانات المكتب" />}
-                    {hasPermission('clients', 'read') && <NavItem to="/dashboard/clients" icon={<ClientsIcon />} label="العملاء" />}
-                    {hasPermission('users', 'read') && <NavItem to="/dashboard/users" icon={<UsersIcon />} label="المستخدمين" />}
-                    {hasPermission('reps', 'read') && <NavItem to="/dashboard/reps" icon={<RepsIcon />} label="المناديب" />}
-                    {hasPermission('auditOffices', 'read') && <NavItem to="/dashboard/audit-offices" icon={<AuditIcon />} label="مكاتب المراجعة" />}
-                    {hasPermission('tasks', 'read') && <NavItem to="/dashboard/tasks" icon={<TasksIcon />} label="المهام" />}
-                    {hasPermission('roles', 'read') && <NavItem to="/dashboard/roles-management" icon={<RolesIcon />} label="الأدوار والصلاحيات" />}
+
+            <nav className={`flex-1 overflow-y-auto custom-scrollbar`}>
+                <ul className="space-y-1 px-2">
+                    <NavItem to="/dashboard/overview" icon={<HomeIcon />} label="نظرة عامة" isOpen={isOpen} />
+                    {hasPermission('reports', 'read') && <NavItem to="/dashboard/reports" icon={<ReportsIcon />} label="التقارير" isOpen={isOpen} />}
+                    {hasPermission('audit_log', 'read') && <NavItem to="/dashboard/audit-log" icon={<AuditLogIcon />} label="السجل الرقابي" isOpen={isOpen} />}
+                    
+                    <hr className={`my-4 transition-all duration-300 ${isOpen ? 'border-white/10' : 'border-transparent'}`} />
+
+                    {hasPermission('offices', 'read') && <NavItem to="/dashboard/office-data" icon={<OfficeIcon />} label="بيانات المكتب" isOpen={isOpen} />}
+                    {hasPermission('clients', 'read') && <NavItem to="/dashboard/clients" icon={<ClientsIcon />} label="العملاء" isOpen={isOpen} />}
+                    {hasPermission('users', 'read') && <NavItem to="/dashboard/users" icon={<UsersIcon />} label="المستخدمين" isOpen={isOpen} />}
+                    {hasPermission('reps', 'read') && <NavItem to="/dashboard/reps" icon={<RepsIcon />} label="المناديب" isOpen={isOpen} />}
+                    {hasPermission('auditOffices', 'read') && <NavItem to="/dashboard/audit-offices" icon={<AuditIcon />} label="مكاتب المراجعة" isOpen={isOpen} />}
+                    {hasPermission('tasks', 'read') && <NavItem to="/dashboard/tasks" icon={<TasksIcon />} label="المهام" isOpen={isOpen} />}
+                    {hasPermission('roles', 'write') && <NavItem to="/dashboard/roles-management" icon={<RolesIcon />} label="الأدوار والصلاحيات" isOpen={isOpen} />}
                 </ul>
             </nav>
-            <div className="pt-4 mt-4 border-t border-primary-medium">
-                 <button onClick={logout} className="w-full flex items-center space-x-4 space-x-reverse py-3 px-4 rounded-lg transition-colors duration-200 hover:bg-red-500/80 hover:text-white">
+
+            <div className={`pt-4 mt-auto border-t transition-colors duration-300 ${isOpen ? 'border-white/10 px-4' : 'border-transparent px-2'}`}>
+                 <button onClick={logout} className={`w-full flex items-center p-3 rounded-lg transition-colors duration-200 text-red-400 hover:bg-red-500/20 hover:text-white ${isOpen ? 'space-x-4 space-x-reverse' : 'justify-center'}`}>
                     <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>
-                    <span className="font-medium">تسجيل الخروج</span>
+                    {/* --- UPDATED: Conditionally hiding the span with 'hidden' class --- */}
+                    <span className={`font-medium whitespace-nowrap ${isOpen ? 'block' : 'hidden'}`}>تسجيل الخروج</span>
                 </button>
             </div>
         </aside>

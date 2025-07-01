@@ -1,7 +1,7 @@
 // src/components/OfficeDataContent.tsx
 import React, { useState, useEffect, useRef } from 'react';
 import { collection, getDocs, addDoc, doc, writeBatch, updateDoc, query, where } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
+import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
 import { db, storage } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 
@@ -18,6 +18,17 @@ interface Office {
     firmId: string;
 }
 
+interface OfficeFormData {
+    nameAr: string;
+    nameEn: string;
+    addressAr: string;
+    addressEn: string;
+    email: string;
+    contactNumbers: string[];
+    logoUrl: string;
+    logoPath: string;
+}
+
 const OfficeDataContent: React.FC = () => {
     const { hasPermission, firmId, authLoading } = useAuth();
     const [offices, setOffices] = useState<Office[]>([]);
@@ -25,17 +36,20 @@ const OfficeDataContent: React.FC = () => {
     const [selectedOfficeIds, setSelectedOfficeIds] = useState<string[]>([]);
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingOffice, setEditingOffice] = useState<Office | null>(null);
-    const [formData, setFormData] = useState({
-        nameAr: '', nameEn: '', addressAr: '', addressEn: '', email: '', contactNumbers: ['']
+    const [formData, setFormData] = useState<OfficeFormData>({
+        nameAr: '', nameEn: '', addressAr: '', addressEn: '', email: '', contactNumbers: [''], logoUrl: '', logoPath: ''
     });
-    const [logoFile, setLogoFile] = useState<File | null>(null);
+    
     const [isOptionsOpen, setIsOptionsOpen] = useState(false);
     const optionsRef = useRef<HTMLDivElement>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
     const canWrite = hasPermission('offices', 'write');
+
+    const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+    const [localFilePreview, setLocalFilePreview] = useState<string | null>(null);
 
     useEffect(() => {
         if (!firmId) return;
-
         const fetchOffices = async () => {
             setIsLoading(true);
             const q = query(collection(db, "offices"), where("firmId", "==", firmId));
@@ -48,9 +62,7 @@ const OfficeDataContent: React.FC = () => {
 
     useEffect(() => {
         const handleClickAway = (event: MouseEvent) => {
-            if (optionsRef.current && !optionsRef.current.contains(event.target as Node)) {
-                setIsOptionsOpen(false);
-            }
+            if (optionsRef.current && !optionsRef.current.contains(event.target as Node)) setIsOptionsOpen(false);
         };
         document.addEventListener('mousedown', handleClickAway);
         return () => document.removeEventListener('mousedown', handleClickAway);
@@ -58,8 +70,9 @@ const OfficeDataContent: React.FC = () => {
 
     const openAddNewModal = () => {
         setEditingOffice(null);
-        setFormData({ nameAr: '', nameEn: '', addressAr: '', addressEn: '', email: '', contactNumbers: [''] });
-        setLogoFile(null);
+        setFormData({ nameAr: '', nameEn: '', addressAr: '', addressEn: '', email: '', contactNumbers: [''], logoUrl: '', logoPath: '' });
+        setLocalFilePreview(null);
+        setUploadProgress(null);
         setIsFormOpen(true);
     };
 
@@ -67,14 +80,87 @@ const OfficeDataContent: React.FC = () => {
         const officeToEdit = offices.find(o => o.id === selectedOfficeIds[0]);
         if (officeToEdit) {
             setEditingOffice(officeToEdit);
-            const { id, firmId, logoUrl, logoPath, ...editableData } = officeToEdit;
-            setFormData(editableData);
-            setLogoFile(null);
+            setFormData({
+                nameAr: officeToEdit.nameAr,
+                nameEn: officeToEdit.nameEn,
+                addressAr: officeToEdit.addressAr,
+                addressEn: officeToEdit.addressEn,
+                email: officeToEdit.email,
+                contactNumbers: officeToEdit.contactNumbers,
+                logoUrl: officeToEdit.logoUrl || '',
+                logoPath: officeToEdit.logoPath || '',
+            });
+            setLocalFilePreview(null);
+            setUploadProgress(null);
             setIsFormOpen(true);
             setIsOptionsOpen(false);
         }
     };
 
+    const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file || !firmId) return;
+
+        setLocalFilePreview(URL.createObjectURL(file));
+        setUploadProgress(0);
+
+        if (editingOffice?.logoPath) {
+            try {
+                await deleteObject(ref(storage, editingOffice.logoPath));
+            } catch (err) {
+                console.error("Could not delete old logo:", err);
+            }
+        }
+
+        const logoPath = `office_logos/${firmId}/${Date.now()}_${file.name}`;
+        const uploadRef = ref(storage, logoPath);
+        const uploadTask = uploadBytesResumable(uploadRef, file);
+
+        uploadTask.on('state_changed',
+            (snapshot) => {
+                const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
+                setUploadProgress(progress);
+            },
+            (error) => {
+                console.error("Upload failed:", error);
+                setUploadProgress(null);
+                setLocalFilePreview(null); 
+            },
+            () => {
+                getDownloadURL(uploadTask.snapshot.ref).then((downloadURL) => {
+                    setFormData(prev => ({ ...prev, logoUrl: downloadURL, logoPath: logoPath }));
+                    setUploadProgress(null);
+                });
+            }
+        );
+    };
+
+    const handleFormSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!firmId) return;
+
+        setIsLoading(true);
+        
+        try {
+            const officeData = { ...formData, firmId };
+            
+            if (editingOffice) {
+                const officeRef = doc(db, "offices", editingOffice.id);
+                await updateDoc(officeRef, officeData);
+                setOffices(offices.map(o => o.id === editingOffice.id ? { id: editingOffice.id, ...officeData } : o));
+            } else {
+                const docRef = await addDoc(collection(db, "offices"), officeData);
+                setOffices(prev => [...prev, { id: docRef.id, ...officeData } as Office]);
+            }
+            
+            setIsFormOpen(false);
+        } catch (err) {
+            console.error(err);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+    
     const handleDeleteSelected = async () => {
         if (window.confirm(`Are you sure you want to delete ${selectedOfficeIds.length} selected office(s)?`)) {
             setIsLoading(true);
@@ -105,40 +191,6 @@ const OfficeDataContent: React.FC = () => {
         }
     };
 
-    const handleFormSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!firmId) return;
-
-        setIsLoading(true);
-        let logoUrl = editingOffice?.logoUrl || '';
-        let logoPath = editingOffice?.logoPath || '';
-        try {
-            if (logoFile) {
-                if (editingOffice?.logoPath) {
-                    await deleteObject(ref(storage, editingOffice.logoPath));
-                }
-                logoPath = `office_logos/${firmId}/${Date.now()}_${logoFile.name}`;
-                const uploadRef = ref(storage, logoPath);
-                await uploadBytes(uploadRef, logoFile);
-                logoUrl = await getDownloadURL(uploadRef);
-            }
-            const officeData = { ...formData, logoUrl, logoPath, firmId: firmId };
-            if (editingOffice) {
-                const officeRef = doc(db, "offices", editingOffice.id);
-                await updateDoc(officeRef, officeData);
-                setOffices(offices.map(o => o.id === editingOffice.id ? { id: editingOffice.id, ...officeData } : o));
-            } else {
-                const docRef = await addDoc(collection(db, "offices"), officeData);
-                setOffices(prev => [...prev, { id: docRef.id, ...officeData } as Office]);
-            }
-            setIsFormOpen(false);
-        } catch (err) {
-            console.error(err);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-    
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => setFormData({...formData, [e.target.name]: e.target.value});
     const handleContactChange = (i: number, val: string) => {
         const newNums = [...formData.contactNumbers];
@@ -151,7 +203,6 @@ const OfficeDataContent: React.FC = () => {
             setFormData({...formData, contactNumbers: formData.contactNumbers.filter((_, idx) => idx !== i)});
         }
     };
-    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => { if(e.target.files) setLogoFile(e.target.files[0]); };
     const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => setSelectedOfficeIds(e.target.checked ? offices.map(o => o.id) : []);
     const handleSelectOffice = (id: string) => setSelectedOfficeIds(prev => prev.includes(id) ? prev.filter(pId => pId !== id) : [...prev, id]);
     const isAllSelected = offices.length > 0 && selectedOfficeIds.length === offices.length;
@@ -161,6 +212,7 @@ const OfficeDataContent: React.FC = () => {
 
     return (
         <main className="flex-1">
+            {/* --- RESTORED MAIN PAGE CONTENT --- */}
             <div className="bg-white rounded-lg shadow-lg p-6 border border-card-border">
                 <div className="flex justify-between items-center mb-4 min-h-[40px]">
                     <div className="flex items-center">
@@ -206,6 +258,7 @@ const OfficeDataContent: React.FC = () => {
                     </table>
                 </div>
             </div>
+            {/* --- END OF RESTORED CONTENT --- */}
 
             {isFormOpen && (
                 <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-start z-50 p-4">
@@ -236,15 +289,26 @@ const OfficeDataContent: React.FC = () => {
                                         <label htmlFor="logo-upload" className="cursor-pointer bg-primary-light text-primary-dark font-semibold py-2 px-4 rounded-full hover:bg-primary-light-hover transition-colors">
                                             اختر ملف
                                         </label>
-                                        <input id="logo-upload" name="logo" type="file" onChange={handleFileChange} className="hidden" />
-                                        {logoFile && <span className="text-sm text-gray-600">{logoFile.name}</span>}
-                                        {!logoFile && editingOffice?.logoUrl && <span className="text-sm text-gray-600">{(editingOffice.logoUrl.split('%2F').pop() || '').split('?')[0]}</span>}
+                                        <input id="logo-upload" name="logo" type="file" onChange={handleFileChange} className="hidden" ref={fileInputRef} />
+                                        
+                                        {uploadProgress !== null && (
+                                            <div className="text-sm text-primary-dark font-semibold">
+                                                {`جاري الرفع... ${uploadProgress.toFixed(0)}%`}
+                                            </div>
+                                        )}
                                     </div>
+                                    {(localFilePreview || formData.logoUrl) && (
+                                        <div className="mt-4">
+                                            <img src={localFilePreview || formData.logoUrl} alt="Preview" className="h-24 w-auto object-contain rounded border p-2"/>
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                             <div className="flex justify-end space-x-4 space-x-reverse mt-8">
-                                <button type="button" onClick={() => setIsFormOpen(false)} className="px-6 m-1 py-2 border border-gray-300 rounded-lg bg-gray-50/80 hover:bg-gray-100">إلغاء</button>
-                                <button type="submit" className="px-6 m-1 py-2 bg-primary-dark text-white rounded-lg" disabled={isLoading}>{isLoading ? 'جاري الحفظ...' : 'حفظ'}</button>
+                                <button type="button" onClick={() => setIsFormOpen(false)} className="px-6 m-1 py-2 border rounded-lg">إلغاء</button>
+                                <button type="submit" className="px-6 m-1 py-2 bg-primary-dark text-white rounded-lg disabled:bg-primary-medium disabled:cursor-wait" disabled={isLoading || uploadProgress !== null}>
+                                    {isLoading ? 'جاري الحفظ...' : 'حفظ'}
+                                </button>
                             </div>
                         </form>
                     </div>
@@ -253,4 +317,5 @@ const OfficeDataContent: React.FC = () => {
         </main>
     );
 };
+
 export default OfficeDataContent;
