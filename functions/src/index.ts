@@ -1,29 +1,17 @@
-// functions/src/index.ts (CORRECTED WITH CORS POLICY)
-
+// functions/src/index.ts
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import * as logger from "firebase-functions/logger";
 import * as admin from "firebase-admin";
 
 admin.initializeApp();
 
-// Helper to generate a random temporary password
-const generateTempPassword = () => {
-  return Math.random().toString(36).slice(-8);
-};
-
-// VVV--- THE FIX IS APPLIED HERE ---VVV
+// This function creates login-able users.
 export const bulkAddUsers = onCall(
-  // This 'cors' option tells your function which websites are allowed to call it.
   { cors: ["http://localhost:5173", "https://crm-c-6d7ef.web.app"] },
-
   async (request) => {
-    // 1. Authentication & Authorization Check
     if (!request.auth) {
       logger.error("Function called while not authenticated.");
-      throw new HttpsError(
-        "unauthenticated",
-        "The function must be called while authenticated."
-      );
+      throw new HttpsError("unauthenticated", "The function must be called while authenticated.");
     }
 
     const actorUid = request.auth.uid;
@@ -32,90 +20,103 @@ export const bulkAddUsers = onCall(
 
     if (!userProfile || !userProfile.firmId) {
       logger.error(`User profile or firmId not found for UID: ${actorUid}`);
-      throw new HttpsError(
-        "failed-precondition",
-        "User profile or firmId not found."
-      );
+      throw new HttpsError("failed-precondition", "User profile or firmId not found.");
     }
 
     const firmId = userProfile.firmId;
     const firmDoc = await admin.firestore().collection("firms").doc(firmId).get();
-    
     const firmName = firmDoc.exists ? firmDoc.data()?.firmName : "Your Company";
     
-    const usersToAdd: Array<{ nameAr: string, nameEn: string, email: string, roleName:string }> = request.data.users;
+    const usersToAdd: Array<{ [key: string]: any }> = request.data.users;
 
     if (!usersToAdd || !Array.isArray(usersToAdd)) {
       logger.error("Invalid argument: users array not provided.", { data: request.data });
-      throw new HttpsError(
-          "invalid-argument",
-          "The function must be called with an array of users."
-      );
+      throw new HttpsError("invalid-argument", "The function must be called with an array of users.");
     }
+    
+    const productionUrl = "https://crm-c-6d7ef.web.app";
+    const localUrl = "http://192.168.1.10:5173";
+    const baseUrl = process.env.FUNCTIONS_EMULATOR === 'true' ? localUrl : productionUrl;
+    const loginUrl = `${baseUrl}/login`;
     
     const results = [];
     const rolesCache: { [key: string]: string } = {};
 
     for (const user of usersToAdd) {
+      const emailForAuth = user.email;
       try {
-        // 2. Find the Role ID from the Role Name
-        let roleId = rolesCache[user.roleName];
-        if (!roleId) {
-          const rolesQuery = await admin.firestore().collection("roles")
-              .where("firmId", "==", firmId)
-              .where("name", "==", user.roleName)
-              .limit(1).get();
-              
-          if (rolesQuery.empty) {
-              throw new Error(`Role '${user.roleName}' not found.`);
-          }
-          roleId = rolesQuery.docs[0].id;
-          rolesCache[user.roleName] = roleId;
+        // --- UPDATED: Destructure all known system fields ---
+        const { 
+            email, nameEn, nameAr, roleName,
+            jobTitle, phone, startDate, nationalId,
+            address, city, country, postalCode,
+            emergencyContactName, emergencyContactPhone,
+            bankName, iban, contractType, salary, notes,
+            ...customFields 
+        } = user;
+
+        if (!email || !nameEn || !nameAr || !roleName) {
+            throw new Error(`Missing required fields (email, nameEn, nameAr, roleName) for user data: ${JSON.stringify(user)}`);
         }
 
-        // 3. Create Firebase Auth User
-        const tempPassword = generateTempPassword();
+        let roleId = rolesCache[roleName];
+        if (!roleId) {
+          const rolesQuery = await admin.firestore().collection("roles").where("firmId", "==", firmId).where("name", "==", roleName).limit(1).get();
+          if (rolesQuery.empty) { throw new Error(`Role '${roleName}' not found.`); }
+          roleId = rolesQuery.docs[0].id;
+          rolesCache[roleName] = roleId;
+        }
+
+        const tempPassword = Math.random().toString(36).slice(-8);
         const userRecord = await admin.auth().createUser({
-          email: user.email,
+          email: email,
           password: tempPassword,
-          displayName: user.nameEn,
+          displayName: nameEn,
           emailVerified: false,
         });
 
-        // 4. Create Firestore User Document
-        await admin.firestore().collection("users").doc(userRecord.uid).set({
-          nameAr: user.nameAr,
-          nameEn: user.nameEn,
-          email: user.email,
+        // --- UPDATED: Explicitly define all fields with null fallbacks ---
+        const dataToSave = {
+          // Required
+          nameAr: nameAr, 
+          nameEn: nameEn, 
+          email: email, 
           firmId: firmId,
           roleId: roleId,
-          status: "Active",
-          startDate: new Date().toISOString().split('T')[0],
-          jobTitle: "Employee",
-          phone: "",
-        });
+          status: "Pending",
+          // Optional with fallbacks
+          jobTitle: jobTitle || null,
+          phone: phone || null,
+          startDate: startDate || null,
+          nationalId: nationalId || null,
+          address: address || null,
+          city: city || null,
+          country: country || null,
+          postalCode: postalCode || null,
+          emergencyContactName: emergencyContactName || null,
+          emergencyContactPhone: emergencyContactPhone || null,
+          bankName: bankName || null,
+          iban: iban || null,
+          contractType: contractType || null,
+          salary: salary || null,
+          notes: notes || null,
+          // All other fields from the CSV
+          ...customFields,
+        };
 
-        // 5. Trigger Invitation Email (using Trigger Email Extension)
+        await admin.firestore().collection("users").doc(userRecord.uid).set(dataToSave);
+
         await admin.firestore().collection("mail").add({
-          to: user.email,
-          template: {
-            name: "user_invitation",
-            data: {
-              name: user.nameEn,
-              firmName: firmName,
-              loginUrl: "https://your-app-domain.com/login", // IMPORTANT: Remember to change this URL later
-              email: user.email,
-              password: tempPassword,
-            },
-          },
+          to: email,
+          template: { name: "user_invitation", data: { name: nameEn, firmName: firmName, loginUrl: loginUrl, email: email, password: tempPassword } },
         });
 
-        results.push({ email: user.email, status: "success" });
-      } catch (error: any) {
-        logger.error(`Failed to process user ${user.email}:`, error);
-        results.push({ email: user.email, status: "error", reason: error.message });
+        results.push({ email: emailForAuth, status: "success" });
+      } catch (error: unknown) {
+        const errorMessage = error instanceof Error ? error.message : "An unknown error occurred";
+        logger.error(`Failed to process user ${emailForAuth}:`, error);
+        results.push({ email: emailForAuth, status: "error", reason: errorMessage });
       }
     }
-
     return { results };
 });
