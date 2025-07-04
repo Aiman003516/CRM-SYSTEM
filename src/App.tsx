@@ -1,10 +1,9 @@
 // src/App.tsx
-import React, {type ReactNode, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import React, {type ReactNode } from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LayoutProvider } from './context/LayoutContext';
 
-// Import Pages
 import DashboardLayout from './layout/DashboardLayout';
 import LoginPage from './pages/LoginPage';
 import SignupPage from './pages/SignupPage';
@@ -25,6 +24,7 @@ import AssignRolePage from './components/AssignRolePage';
 import BulkAddUsersPage from './components/BulkAddUsersPage';
 import TasksContent from './components/TasksContent';
 import AuditLogContent from './components/AuditLogContent';
+import DashboardEntryPoint from './components/DashboardEntryPoint'; // Import the new component
 
 const ProtectedRoute: React.FC<{ children: ReactNode }> = ({ children }) => {
     const { user, authLoading } = useAuth();
@@ -42,27 +42,6 @@ const PublicRoute: React.FC<{ children: ReactNode }> = ({ children }) => {
     return !user ? <>{children}</> : <Navigate to="/dashboard" />;
 };
 
-// --- NEW: Smart redirect component for the dashboard index ---
-const DashboardIndex: React.FC = () => {
-    const { hasPermission, authLoading } = useAuth();
-    const navigate = useNavigate();
-
-    useEffect(() => {
-        if (!authLoading) {
-            if (hasPermission('reports', 'read')) {
-                // User is an admin/manager
-                navigate('/dashboard/admin-dashboard', { replace: true });
-            } else {
-                // User is a regular employee
-                navigate('/dashboard/overview', { replace: true });
-            }
-        }
-    }, [authLoading, hasPermission, navigate]);
-    
-    // Render a loading indicator while the redirect is being determined
-    return <div className="flex justify-center items-center h-full">Loading Dashboard...</div>;
-};
-
 const AppContent: React.FC = () => {
     return (
         <Routes>
@@ -77,8 +56,8 @@ const AppContent: React.FC = () => {
                     </LayoutProvider>
                 </ProtectedRoute>
             }>
-                {/* --- UPDATED: The index route now uses the smart redirect component --- */}
-                <Route index element={<DashboardIndex />} />
+                {/* UPDATED: The index route now uses the smart entry point */}
+                <Route index element={<DashboardEntryPoint />} />
                 <Route path="overview" element={<DashboardContent />} />
                 <Route path="admin-dashboard" element={<AdminDashboardContent />} />
                 <Route path="reports" element={<ReportsContent />} />

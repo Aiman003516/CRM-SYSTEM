@@ -1,7 +1,7 @@
 // src/components/UsersDataContent.tsx
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { collection, getDocs, doc, writeBatch, updateDoc, query, where, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { collection, getDocs, addDoc, doc, writeBatch, updateDoc, query, where, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { logAction } from '../utils/logHelper';
@@ -84,6 +84,12 @@ const UsersDataContent: React.FC = () => {
         if (selectedUserIds.length !== 1) return null;
         return users.find(u => u.id === selectedUserIds[0]) || null;
     }, [selectedUserIds, users]);
+    
+    const openAddNewModal = () => {
+        setEditingUser(null);
+        setFormData({ nameAr: '', nameEn: '', startDate: new Date().toISOString().split('T')[0], endDate: '', reasonForLeaving: '', status: 'Pending', roleId: '' });
+        setIsFormOpen(true);
+    };
 
     const openEditModal = () => {
         if (selectedUserIds.length !== 1) return;
@@ -141,26 +147,29 @@ const UsersDataContent: React.FC = () => {
                     lastModifiedBy: userProfile.nameAr
                 };
                 setUsers(users.map(u => u.id === editingUser.id ? updatedUserForState : u));
+                 await logAction( user.uid, userProfile.nameAr, firmId, 'UPDATE', 'User', formData.nameAr );
+            } else {
+                 alert("Single user creation must be done via the 'Bulk Add' page to create a login account.");
+                 return;
             }
-            await logAction( user.uid, userProfile.nameAr, firmId, 'UPDATE', 'User', formData.nameAr );
             setIsFormOpen(false);
         } catch (err) {
             console.error(err);
         }
     };
 
-    const handleSelectUser = (id: string) => {
-        setSelectedUserIds(prevIds => 
-            prevIds.includes(id) 
-            ? prevIds.filter(pId => pId !== id)
-            : [...prevIds, id]
-        );
-    };
-    
     const handleRowClick = (id: string) => {
         setSelectedUserIds([id]);
     };
-
+    
+    const handleCheckboxClick = (id: string) => {
+        setSelectedUserIds(prev => 
+            prev.includes(id) 
+            ? prev.filter(pId => pId !== id)
+            : [...prev, id]
+        );
+    };
+    
     const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => setSelectedUserIds(e.target.checked ? users.map(c => c.id) : []);
     const isAllSelected = users.length > 0 && selectedUserIds.length === users.length;
 
@@ -187,9 +196,15 @@ const UsersDataContent: React.FC = () => {
                             </div>
                         )}
                     </div>
-                    <button onClick={() => navigate('/dashboard/users/bulk-add')} disabled={!canWrite} className="bg-primary-dark text-white py-2 px-4 rounded-lg flex items-center space-x-2 space-x-reverse font-bold disabled:bg-gray-400">
-                        <span>إضافة دفعة واحدة</span>
-                    </button>
+                     {/* --- THIS IS THE UPDATED PART --- */}
+                    <div className="flex items-center gap-x-2">
+                        <button onClick={() => navigate('/dashboard/users/bulk-add')} disabled={!canWrite} className="bg-primary-medium text-white py-2 px-4 rounded-lg flex items-center space-x-2 space-x-reverse font-bold disabled:bg-gray-400">
+                            <span>إضافة دفعة واحدة</span>
+                        </button>
+                         <button onClick={openAddNewModal} disabled={!canWrite} className="bg-primary-dark text-white py-2 px-4 rounded-lg flex items-center space-x-2 space-x-reverse font-bold disabled:bg-gray-400">
+                            <span>إضافة مستخدم</span>
+                        </button>
+                    </div>
                 </div>
                 <div className="overflow-x-auto">
                     <table className="min-w-full bg-white">
@@ -209,7 +224,7 @@ const UsersDataContent: React.FC = () => {
                                     onClick={() => handleRowClick(crmUser.id)}
                                     onDoubleClick={() => handleDoubleClickEdit(crmUser.id)}
                                 >
-                                    <td className="py-3 px-4 w-16 text-center" onClick={(e) => { e.stopPropagation(); handleSelectUser(crmUser.id); }}>
+                                    <td className="py-3 px-4 w-16 text-center" onClick={(e) => { e.stopPropagation(); handleCheckboxClick(crmUser.id); }}>
                                         <input type="checkbox" checked={selectedUserIds.includes(crmUser.id)} readOnly disabled={!canWrite} />
                                     </td>
                                     <td className="py-3 px-4">{crmUser.nameAr} / {crmUser.nameEn}</td>
@@ -233,7 +248,7 @@ const UsersDataContent: React.FC = () => {
                         <button onClick={() => setSelectedUserIds([])} className="absolute top-2 left-2 text-gray-500 hover:text-red-600">
                             <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                         </button>
-                        <h3 className="text-lg font-semibold text-primary-dark mb-3 border-b pb-2"> {selectedUser.nameAr}</h3>
+                        <h3 className="text-lg font-semibold text-primary-dark mb-3 border-b pb-2">  {selectedUser.nameAr}</h3>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 text-sm">
                             <div><span className="font-semibold text-gray-600">المدخل:</span><p className="text-gray-800 mt-1">{selectedUser.createdBy || '---'}</p></div>
                             <div><span className="font-semibold text-gray-600">تاريخ الإدخال:</span><p className="text-gray-800 mt-1">{selectedUser.createdAt ? `${selectedUser.createdAt.toDate().toLocaleString('ar-SA')} ( ${selectedUser.createdAt.toDate().toLocaleString('en-GB')} )` : '---'}</p></div>
@@ -247,7 +262,7 @@ const UsersDataContent: React.FC = () => {
             {isFormOpen && (
                 <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-start z-50 p-4 ">
                     <div className="bg-white/90 backdrop-blur-xl p-8 rounded-2xl shadow-2xl w-full max-w-xl border border-white/20 my-8 max-h-[90vh] overflow-y-auto" dir="rtl">
-                        <h2 className="text-2xl font-bold text-primary-dark mb-6">تعديل مستخدم</h2>
+                        <h2 className="text-2xl font-bold text-primary-dark mb-6">{editingUser ? 'تعديل مستخدم' : 'إضافة مستخدم جديد'}</h2>
                         <form onSubmit={handleFormSubmit}>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div><label className="block text-sm font-medium text-gray-700 mb-1">الاسم (عربي)</label><input name="nameAr" value={formData.nameAr} onChange={(e) => setFormData({...formData, nameAr: e.target.value})} className="w-full mt-1 p-2 border rounded-lg" required /></div>

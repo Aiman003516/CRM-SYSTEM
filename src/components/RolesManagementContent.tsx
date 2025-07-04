@@ -32,8 +32,8 @@ const initialPermissions: Permissions = {
 };
 
 const permissionOptions: { key: keyof Permissions; label: string; levels: string[] }[] = [
-    // --- THIS IS THE UPDATED LINE ---
-    { key: 'reports', label: 'لوحة التحكم والتقارير', levels: ['write', 'read', 'none'] },
+    // --- THIS IS THE UPDATED LABEL ---
+    { key: 'reports', label: 'لوحة تحكم المدير والتقارير', levels: ['read', 'none'] },
     { key: 'clients', label: 'العملاء', levels: ['write', 'read', 'none'] },
     { key: 'users', label: 'المستخدمين', levels: ['write', 'read', 'none'] },
     { key: 'reps', label: 'المناديب', levels: ['write', 'read', 'none'] },
