@@ -2,8 +2,8 @@
 import React from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useLayout } from '../context/LayoutContext';
 
-// --- ICONS (No changes) ---
 const HomeIcon = () => <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>;
 const OfficeIcon = () => <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h6m-6 4h6m-6 4h6" /></svg>;
 const ClientsIcon = () => <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.653-.122-1.28-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.653.122-1.28.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>;
@@ -31,50 +31,52 @@ const NavItem: React.FC<{ to: string; icon: React.ReactNode; label: string; isOp
             >
                 {isActive && <div className="absolute right-0 top-0 h-full w-1 bg-primary-light rounded-r-full"></div>}
                 {icon}
-                {/* --- UPDATED: Conditionally hiding the span with 'hidden' class --- */}
                 <span className={`font-medium whitespace-nowrap ${isOpen ? 'block' : 'hidden'}`}>{label}</span>
             </NavLink>
         </li>
     );
 };
 
-const Sidebar: React.FC<{ isOpen: boolean }> = ({ isOpen }) => {
+const Sidebar: React.FC = () => {
+    const { isSidebarOpen } = useLayout();
     const { logout, hasPermission } = useAuth();
+    
+    // --- UPDATED: This determines where the main "Overview" link should go ---
+    const overviewLink = hasPermission('reports', 'read') ? "/dashboard/admin-dashboard" : "/dashboard/overview";
 
     return (
-        <aside className={`h-full bg-gradient-to-b from-primary-dark to-[#0a2d2e] text-primary-light flex-shrink-0 flex flex-col shadow-2xl transition-all duration-300 ease-in-out overflow-hidden ${isOpen ? 'w-64' : 'w-20'}`}>
-            <div className={`text-center py-6 border-b border-primary-medium/20 transition-all duration-300 ${isOpen ? 'mb-4 px-4' : 'mb-2 px-2'}`}>
-                <h1 className={`font-bold text-white tracking-wider transition-all duration-300 ${isOpen ? 'text-4xl' : 'text-xl'}`} style={{ textShadow: '0 2px 4px rgba(0,0,0,0.5)' }}>
-                    {isOpen ? 'دفاتر' : 'D'}
+        <aside className={`h-full bg-gradient-to-b from-primary-dark to-[#0a2d2e] text-primary-light flex-shrink-0 flex flex-col shadow-2xl transition-all duration-300 ease-in-out overflow-hidden ${isSidebarOpen ? 'w-64' : 'w-20'}`}>
+            <div className={`text-center py-6 border-b border-primary-medium/20 transition-all duration-300 ${isSidebarOpen ? 'mb-4 px-4' : 'mb-2 px-2'}`}>
+                <h1 className={`font-bold text-white tracking-wider transition-all duration-300 ${isSidebarOpen ? 'text-4xl' : 'text-xl'}`} style={{ textShadow: '0 2px 4px rgba(0,0,0,0.5)' }}>
+                    {isSidebarOpen ? 'دفاتر' : 'D'}
                 </h1>
-                <p className={`text-sm text-primary-light/60 mt-1 ${isOpen ? 'block' : 'hidden'}`}>
+                <p className={`text-sm text-primary-light/60 mt-1 ${isSidebarOpen ? 'block' : 'hidden'}`}>
                     نظام إدارة علاقات العملاء
                 </p>
             </div>
 
-            <nav className={`flex-1 overflow-y-auto custom-scrollbar`}>
+            <nav className="flex-1 overflow-y-auto custom-scrollbar">
                 <ul className="space-y-1 px-2">
-                    <NavItem to="/dashboard/overview" icon={<HomeIcon />} label="نظرة عامة" isOpen={isOpen} />
-                    {hasPermission('reports', 'read') && <NavItem to="/dashboard/reports" icon={<ReportsIcon />} label="التقارير" isOpen={isOpen} />}
-                    {hasPermission('audit_log', 'read') && <NavItem to="/dashboard/audit-log" icon={<AuditLogIcon />} label="السجل الرقابي" isOpen={isOpen} />}
+                    <NavItem to={overviewLink} icon={<HomeIcon />} label="نظرة عامة" isOpen={isSidebarOpen} />
+                    {hasPermission('reports', 'read') && <NavItem to="/dashboard/reports" icon={<ReportsIcon />} label="التقارير" isOpen={isSidebarOpen} />}
+                    {hasPermission('audit_log', 'read') && <NavItem to="/dashboard/audit-log" icon={<AuditLogIcon />} label="السجل الرقابي" isOpen={isSidebarOpen} />}
                     
-                    <hr className={`my-4 transition-all duration-300 ${isOpen ? 'border-white/10' : 'border-transparent'}`} />
+                    <hr className={`my-4 transition-all duration-300 ${isSidebarOpen ? 'border-white/10' : 'border-transparent'}`} />
 
-                    {hasPermission('offices', 'read') && <NavItem to="/dashboard/office-data" icon={<OfficeIcon />} label="بيانات المكتب" isOpen={isOpen} />}
-                    {hasPermission('clients', 'read') && <NavItem to="/dashboard/clients" icon={<ClientsIcon />} label="العملاء" isOpen={isOpen} />}
-                    {hasPermission('users', 'read') && <NavItem to="/dashboard/users" icon={<UsersIcon />} label="المستخدمين" isOpen={isOpen} />}
-                    {hasPermission('reps', 'read') && <NavItem to="/dashboard/reps" icon={<RepsIcon />} label="المناديب" isOpen={isOpen} />}
-                    {hasPermission('auditOffices', 'read') && <NavItem to="/dashboard/audit-offices" icon={<AuditIcon />} label="مكاتب المراجعة" isOpen={isOpen} />}
-                    {hasPermission('tasks', 'read') && <NavItem to="/dashboard/tasks" icon={<TasksIcon />} label="المهام" isOpen={isOpen} />}
-                    {hasPermission('roles', 'write') && <NavItem to="/dashboard/roles-management" icon={<RolesIcon />} label="الأدوار والصلاحيات" isOpen={isOpen} />}
+                    {hasPermission('offices', 'read') && <NavItem to="/dashboard/office-data" icon={<OfficeIcon />} label="بيانات المكتب" isOpen={isSidebarOpen} />}
+                    {hasPermission('clients', 'read') && <NavItem to="/dashboard/clients" icon={<ClientsIcon />} label="العملاء" isOpen={isSidebarOpen} />}
+                    {hasPermission('users', 'read') && <NavItem to="/dashboard/users" icon={<UsersIcon />} label="المستخدمين" isOpen={isSidebarOpen} />}
+                    {hasPermission('reps', 'read') && <NavItem to="/dashboard/reps" icon={<RepsIcon />} label="المناديب" isOpen={isSidebarOpen} />}
+                    {hasPermission('auditOffices', 'read') && <NavItem to="/dashboard/audit-offices" icon={<AuditIcon />} label="مكاتب المراجعة" isOpen={isSidebarOpen} />}
+                    {hasPermission('tasks', 'read') && <NavItem to="/dashboard/tasks" icon={<TasksIcon />} label="المهام" isOpen={isSidebarOpen} />}
+                    {hasPermission('roles', 'write') && <NavItem to="/dashboard/roles-management" icon={<RolesIcon />} label="الأدوار والصلاحيات" isOpen={isSidebarOpen} />}
                 </ul>
             </nav>
 
-            <div className={`pt-4 mt-auto border-t transition-colors duration-300 ${isOpen ? 'border-white/10 px-4' : 'border-transparent px-2'}`}>
-                 <button onClick={logout} className={`w-full flex items-center p-3 rounded-lg transition-colors duration-200 text-red-400 hover:bg-red-500/20 hover:text-white ${isOpen ? 'space-x-4 space-x-reverse' : 'justify-center'}`}>
+            <div className={`pt-4 mt-auto border-t transition-colors duration-300 ${isSidebarOpen ? 'border-white/10 px-4' : 'border-transparent px-2'}`}>
+                 <button onClick={logout} className={`w-full flex items-center p-3 rounded-lg transition-colors duration-200 text-red-400 hover:bg-red-500/20 hover:text-white ${isSidebarOpen ? 'space-x-4 space-x-reverse' : 'justify-center'}`}>
                     <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>
-                    {/* --- UPDATED: Conditionally hiding the span with 'hidden' class --- */}
-                    <span className={`font-medium whitespace-nowrap ${isOpen ? 'block' : 'hidden'}`}>تسجيل الخروج</span>
+                    <span className={`font-medium whitespace-nowrap ${isSidebarOpen ? 'block' : 'hidden'}`}>تسجيل الخروج</span>
                 </button>
             </div>
         </aside>

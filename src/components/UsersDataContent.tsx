@@ -1,33 +1,59 @@
 // src/components/UsersDataContent.tsx
-import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom'; // IMPORT ADDED
-import { collection, getDocs, addDoc, doc, writeBatch, updateDoc, query, where } from 'firebase/firestore';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { collection, getDocs, doc, writeBatch, updateDoc, query, where, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
+import { logAction } from '../utils/logHelper';
+import { useLayout } from '../context/LayoutContext';
 import type { Role } from './RolesManagementContent';
 
 interface CrmUser {
     id: string;
     nameAr: string;
     nameEn: string;
-    startDate: string;
+    startDate?: string;
     endDate?: string;
     reasonForLeaving?: string;
-    status: 'Active' | 'Inactive';
+    status: 'Active' | 'Inactive' | 'Pending';
     roleId: string;
     firmId: string;
+    createdBy?: string;
+    createdAt?: Timestamp;
+    lastModifiedBy?: string;
+    lastModifiedAt?: Timestamp;
 }
 
+const getStatusChipClass = (status: CrmUser['status']) => {
+    switch (status) {
+        case 'Active': return 'bg-green-100 text-green-800';
+        case 'Inactive': return 'bg-red-100 text-red-800';
+        case 'Pending': return 'bg-yellow-100 text-yellow-800';
+        default: return 'bg-gray-100 text-gray-800';
+    }
+};
+
+const translateStatus = (status: CrmUser['status']) => {
+    switch (status) {
+        case 'Active': return 'فعال';
+        case 'Inactive': return 'غير فعال';
+        case 'Pending': return 'قيد التفعيل';
+        default: return status;
+    }
+};
+
 const UsersDataContent: React.FC = () => {
-    const navigate = useNavigate(); // HOOK ADDED
-    const { hasPermission, firmId, authLoading } = useAuth();
+    const navigate = useNavigate();
+    const { user, userProfile, hasPermission, firmId, authLoading } = useAuth();
+    const { isSidebarOpen } = useLayout();
     const [users, setUsers] = useState<CrmUser[]>([]);
     const [roles, setRoles] = useState<Role[]>([]);
     const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingUser, setEditingUser] = useState<CrmUser | null>(null);
-    const [formData, setFormData] = useState<Omit<CrmUser, 'id' | 'firmId'>>({
-        nameAr: '', nameEn: '', startDate: '', endDate: '', reasonForLeaving: '', status: 'Active', roleId: ''
+    const [formData, setFormData] = useState<Omit<CrmUser, 'id' | 'firmId' | 'createdBy' | 'createdAt' | 'lastModifiedBy' | 'lastModifiedAt'>>({
+        nameAr: '', nameEn: '', startDate: '', endDate: '', reasonForLeaving: '', 
+        status: 'Pending', roleId: ''
     });
 
     const [isOptionsOpen, setIsOptionsOpen] = useState(false);
@@ -36,16 +62,10 @@ const UsersDataContent: React.FC = () => {
 
     useEffect(() => {
         if (!firmId) return;
-
         const fetchData = async () => {
             const usersQuery = query(collection(db, "users"), where("firmId", "==", firmId));
             const rolesQuery = query(collection(db, "roles"), where("firmId", "==", firmId));
-
-            const [usersSnapshot, rolesSnapshot] = await Promise.all([
-                getDocs(usersQuery),
-                getDocs(rolesQuery),
-            ]);
-            
+            const [usersSnapshot, rolesSnapshot] = await Promise.all([getDocs(usersQuery), getDocs(rolesQuery)]);
             setUsers(usersSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as CrmUser)));
             setRoles(rolesSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Role)));
         };
@@ -54,37 +74,45 @@ const UsersDataContent: React.FC = () => {
 
     useEffect(() => {
         const handleClickAway = (e: MouseEvent) => {
-            if (optionsRef.current && !optionsRef.current.contains(e.target as Node)) {
-                setIsOptionsOpen(false);
-            }
+            if (optionsRef.current && !optionsRef.current.contains(e.target as Node)) setIsOptionsOpen(false);
         };
         document.addEventListener('mousedown', handleClickAway);
         return () => document.removeEventListener('mousedown', handleClickAway);
     }, []);
 
-    const openAddNewModal = () => {
-        setEditingUser(null);
-        setFormData({ nameAr: '', nameEn: '', startDate: '', endDate: '', reasonForLeaving: '', status: 'Active', roleId: '' });
-        setIsFormOpen(true);
-    };
+    const selectedUser = useMemo(() => {
+        if (selectedUserIds.length !== 1) return null;
+        return users.find(u => u.id === selectedUserIds[0]) || null;
+    }, [selectedUserIds, users]);
 
     const openEditModal = () => {
         if (selectedUserIds.length !== 1) return;
         const userToEdit = users.find(u => u.id === selectedUserIds[0]);
         if (userToEdit) {
             setEditingUser(userToEdit);
-            const { id, firmId, ...editableData } = userToEdit;
+            const { id, firmId, createdBy, createdAt, lastModifiedBy, lastModifiedAt, ...editableData } = userToEdit;
             setFormData(editableData);
             setIsFormOpen(true);
             setIsOptionsOpen(false);
         }
     };
 
+    const handleDoubleClickEdit = (userId: string) => {
+        if (!canWrite) return;
+        const userToEdit = users.find(u => u.id === userId);
+        if(userToEdit){
+            setSelectedUserIds([userId]);
+            openEditModal();
+        }
+    };
+
     const handleDeleteSelected = async () => {
-        if (window.confirm(`Are you sure you want to delete ${selectedUserIds.length} user(s)?`)) {
+        if (!firmId || !user || !userProfile) return;
+        if (window.confirm(`Are you sure you want to delete ${selectedUserIds.length} user(s)? This action cannot be undone.`)) {
             const batch = writeBatch(db);
             selectedUserIds.forEach(id => batch.delete(doc(db, "users", id)));
             await batch.commit();
+            await logAction(user.uid, userProfile.nameAr, firmId, 'DELETE', 'User', `${selectedUserIds.length} user(s)`);
             setUsers(users.filter(u => !selectedUserIds.includes(u.id)));
             setSelectedUserIds([]);
         }
@@ -92,49 +120,66 @@ const UsersDataContent: React.FC = () => {
 
     const handleFormSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!firmId) return;
-
-        const dataToSave = { ...formData, firmId: firmId };
-
-        if (editingUser) {
-            await updateDoc(doc(db, "users", editingUser.id), dataToSave);
-            setUsers(users.map(u => u.id === editingUser.id ? { ...dataToSave, id: editingUser.id } : u));
-        } else {
-            const docRef = await addDoc(collection(db, "users"), dataToSave);
-            setUsers(prev => [...prev, { id: docRef.id, ...dataToSave }]);
+        if (!firmId || !user || !userProfile || !userProfile.nameAr) {
+            alert("Error: User information is not available. Please refresh and try again.");
+            return;
         }
-        setIsFormOpen(false);
-        setEditingUser(null);
-        setSelectedUserIds([]);
+        
+        try {
+            if (editingUser) {
+                const dataToSave = { 
+                    ...formData, 
+                    lastModifiedAt: serverTimestamp(),
+                    lastModifiedBy: userProfile.nameAr
+                };
+                await updateDoc(doc(db, "users", editingUser.id), dataToSave);
+                
+                const updatedUserForState = {
+                    ...editingUser,
+                    ...formData,
+                    lastModifiedAt: Timestamp.now(),
+                    lastModifiedBy: userProfile.nameAr
+                };
+                setUsers(users.map(u => u.id === editingUser.id ? updatedUserForState : u));
+            }
+            await logAction( user.uid, userProfile.nameAr, firmId, 'UPDATE', 'User', formData.nameAr );
+            setIsFormOpen(false);
+        } catch (err) {
+            console.error(err);
+        }
     };
 
     const handleSelectUser = (id: string) => {
-        setSelectedUserIds(prev => prev.includes(id) ? prev.filter(pId => pId !== id) : [...prev, id]);
+        setSelectedUserIds(prevIds => 
+            prevIds.includes(id) 
+            ? prevIds.filter(pId => pId !== id)
+            : [...prevIds, id]
+        );
     };
     
-    const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
-        setSelectedUserIds(e.target.checked ? users.map(u => u.id) : []);
+    const handleRowClick = (id: string) => {
+        setSelectedUserIds([id]);
     };
-    
+
+    const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => setSelectedUserIds(e.target.checked ? users.map(c => c.id) : []);
     const isAllSelected = users.length > 0 && selectedUserIds.length === users.length;
-    
+
     if (authLoading) return <div className="p-8 text-center">Loading...</div>;
     if (!hasPermission('users', 'read')) return <div className="p-8 text-center text-red-500">ليس لديك الصلاحية لعرض هذه الصفحة.</div>;
 
     return (
-        <main className="flex-1">
-            <div className="bg-white rounded-lg shadow-lg p-6 border border-card-border">
+        <div className="h-full">
+            <div className="bg-white rounded-lg shadow-lg p-6 border border-card-border mb-40">
                 <div className="flex justify-between items-center mb-4 min-h-[40px]">
                     <div className="flex items-center">
                         <h2 className="text-xl font-semibold text-primary-dark">المستخدمين</h2>
                         {selectedUserIds.length > 0 && (
                             <div className="relative mr-4" ref={optionsRef}>
                                 <button onClick={() => setIsOptionsOpen(p => !p)} className="bg-gray-200 py-2 px-4 rounded-lg flex items-center space-x-2 space-x-reverse font-bold text-primary-dark">
-                                    <span>خيارات</span>
-                                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
+                                    <span>{`(${selectedUserIds.length}) خيارات`}</span>
                                 </button>
                                 {isOptionsOpen && (
-                                    <div className="absolute top-full right-0 mt-2 w-48 bg-white rounded-md shadow-lg z-20 border border-gray-800">
+                                    <div className="absolute top-full right-0 mt-2 w-48 bg-white rounded-md shadow-lg z-20 border">
                                         <button onClick={openEditModal} disabled={selectedUserIds.length !== 1 || !canWrite} className="w-full text-right block px-4 py-2 text-sm hover:bg-gray-100 disabled:opacity-50">تعديل</button>
                                         <button onClick={handleDeleteSelected} disabled={!canWrite} className="w-full text-right block px-4 py-2 text-sm text-red-600 hover:bg-gray-100 disabled:opacity-50">حذف</button>
                                     </div>
@@ -142,43 +187,39 @@ const UsersDataContent: React.FC = () => {
                             </div>
                         )}
                     </div>
-                    {/* START OF MODIFIED SECTION */}
-                    <div className="flex items-center gap-x-2">
-                        <button 
-                            onClick={() => navigate('/dashboard/users/bulk-add')}
-                            disabled={!canWrite} 
-                            className="bg-primary-medium text-white py-2 px-4 rounded-lg flex items-center space-x-2 space-x-reverse font-bold disabled:bg-gray-400">
-                            <span>إضافة دفعة واحدة</span>
-                        </button>
-                        <button 
-                            onClick={openAddNewModal} 
-                            disabled={!canWrite} 
-                            className="bg-primary-dark text-white py-2 px-4 rounded-lg flex items-center space-x-2 space-x-reverse font-bold disabled:bg-gray-400">
-                             <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" /></svg>
-                            <span>إضافة مستخدم</span>
-                        </button>
-                    </div>
-                    {/* END OF MODIFIED SECTION */}
+                    <button onClick={() => navigate('/dashboard/users/bulk-add')} disabled={!canWrite} className="bg-primary-dark text-white py-2 px-4 rounded-lg flex items-center space-x-2 space-x-reverse font-bold disabled:bg-gray-400">
+                        <span>إضافة دفعة واحدة</span>
+                    </button>
                 </div>
                 <div className="overflow-x-auto">
                     <table className="min-w-full bg-white">
                         <thead className="bg-gray-100">
                             <tr>
                                 <th className="py-3 px-4 w-16 text-center"><input type="checkbox" checked={isAllSelected} onChange={handleSelectAll} disabled={!canWrite} /></th>
-                                <th className="text-right py-3 px-4 font-semibold text-sm text-gray-600 uppercase">الاسم (عربي/انجليزي)</th>
-                                <th className="text-right py-3 px-4 font-semibold text-sm text-gray-600 uppercase">تاريخ البدء</th>
-                                <th className="text-right py-3 px-4 font-semibold text-sm text-gray-600 uppercase">حالة المستخدم</th>
-                                <th className="text-right py-3 px-4 font-semibold text-sm text-gray-600 uppercase">الدور</th>
+                                <th className="text-right py-3 px-4">الاسم</th>
+                                <th className="text-right py-3 px-4">تاريخ البدء</th>
+                                <th className="text-right py-3 px-4">حالة المستخدم</th>
+                                <th className="text-right py-3 px-4">الدور</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {users.map((user) => (
-                                <tr key={user.id} className={`border-b ${selectedUserIds.includes(user.id) ? 'bg-primary-light' : ''}`}>
-                                    <td className="py-3 px-4 w-16 text-center"><input type="checkbox" checked={selectedUserIds.includes(user.id)} onChange={() => handleSelectUser(user.id)} disabled={!canWrite} /></td>
-                                    <td className="py-3 px-4">{user.nameAr} / {user.nameEn}</td>
-                                    <td className="py-3 px-4">{user.startDate}</td>
-                                    <td className="py-3 px-4"><span className={`px-2 py-1 text-xs rounded-full ${user.status === 'Active' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>{user.status}</span></td>
-                                    <td className="py-3 px-4">{roles.find(r => r.id === user.roleId)?.name || 'N/A'}</td>
+                            {users.map((crmUser) => (
+                                <tr key={crmUser.id} 
+                                    className={`border-b cursor-pointer ${selectedUserIds.includes(crmUser.id) ? 'bg-primary-light' : 'hover:bg-gray-50'}`}
+                                    onClick={() => handleRowClick(crmUser.id)}
+                                    onDoubleClick={() => handleDoubleClickEdit(crmUser.id)}
+                                >
+                                    <td className="py-3 px-4 w-16 text-center" onClick={(e) => { e.stopPropagation(); handleSelectUser(crmUser.id); }}>
+                                        <input type="checkbox" checked={selectedUserIds.includes(crmUser.id)} readOnly disabled={!canWrite} />
+                                    </td>
+                                    <td className="py-3 px-4">{crmUser.nameAr} / {crmUser.nameEn}</td>
+                                    <td className="py-3 px-4">{crmUser.startDate?.split('T')[0] || 'N/A'}</td>
+                                    <td className="py-3 px-4">
+                                        <span className={`px-2 py-1 text-xs font-semibold rounded-full ${getStatusChipClass(crmUser.status)}`}>
+                                            {translateStatus(crmUser.status)}
+                                        </span>
+                                    </td>
+                                    <td className="py-3 px-4">{roles.find(r => r.id === crmUser.roleId)?.name || 'N/A'}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -186,10 +227,27 @@ const UsersDataContent: React.FC = () => {
                 </div>
             </div>
 
+            <div className={`fixed bottom-0 left-0 z-10 p-4 bg-white/95 backdrop-blur-sm border-t-2 border-primary-dark shadow-[0_-10px_20px_-5px_rgba(0,0,0,0.1)] transition-all duration-300 ease-in-out ${isSidebarOpen ? 'right-64' : 'right-20'} ${selectedUser ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+                {selectedUser && (
+                     <div>
+                        <button onClick={() => setSelectedUserIds([])} className="absolute top-2 left-2 text-gray-500 hover:text-red-600">
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                        </button>
+                        <h3 className="text-lg font-semibold text-primary-dark mb-3 border-b pb-2"> {selectedUser.nameAr}</h3>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 text-sm">
+                            <div><span className="font-semibold text-gray-600">المدخل:</span><p className="text-gray-800 mt-1">{selectedUser.createdBy || '---'}</p></div>
+                            <div><span className="font-semibold text-gray-600">تاريخ الإدخال:</span><p className="text-gray-800 mt-1">{selectedUser.createdAt ? `${selectedUser.createdAt.toDate().toLocaleString('ar-SA')} ( ${selectedUser.createdAt.toDate().toLocaleString('en-GB')} )` : '---'}</p></div>
+                            <div><span className="font-semibold text-gray-600">آخر شخص معدل:</span><p className="text-gray-800 mt-1">{selectedUser.lastModifiedBy || '---'}</p></div>
+                            <div><span className="font-semibold text-gray-600">آخر تاريخ تعديل:</span><p className="text-gray-800 mt-1">{selectedUser.lastModifiedAt ? `${selectedUser.lastModifiedAt.toDate().toLocaleString('ar-SA')} ( ${selectedUser.lastModifiedAt.toDate().toLocaleString('en-GB')} )` : '---'}</p></div>
+                        </div>
+                    </div>
+                )}
+            </div>
+
             {isFormOpen && (
                 <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-start z-50 p-4 ">
-                    <div className="bg-white/90 backdrop-blur-xl p-8 rounded-2xl shadow-2xl w-full max-w-xl border border-white/20 my-8 max-h-[90vh]" dir="rtl">
-                        <h2 className="text-2xl font-bold text-primary-dark mb-6">{editingUser ? 'تعديل مستخدم' : 'إضافة مستخدم جديد'}</h2>
+                    <div className="bg-white/90 backdrop-blur-xl p-8 rounded-2xl shadow-2xl w-full max-w-xl border border-white/20 my-8 max-h-[90vh] overflow-y-auto" dir="rtl">
+                        <h2 className="text-2xl font-bold text-primary-dark mb-6">تعديل مستخدم</h2>
                         <form onSubmit={handleFormSubmit}>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div><label className="block text-sm font-medium text-gray-700 mb-1">الاسم (عربي)</label><input name="nameAr" value={formData.nameAr} onChange={(e) => setFormData({...formData, nameAr: e.target.value})} className="w-full mt-1 p-2 border rounded-lg" required /></div>
@@ -197,7 +255,14 @@ const UsersDataContent: React.FC = () => {
                                 <div><label className="block text-sm font-medium text-gray-700 mb-1">تاريخ البدء</label><input type="date" name="startDate" value={formData.startDate} onChange={(e) => setFormData({...formData, startDate: e.target.value})} className="w-full mt-1 p-2 border rounded-lg" required /></div>
                                 <div><label className="block text-sm font-medium text-gray-700 mb-1">تاريخ التوقف</label><input type="date" name="endDate" value={formData.endDate} onChange={(e) => setFormData({...formData, endDate: e.target.value})} className="w-full mt-1 p-2 border rounded-lg" /></div>
                                 <div className="md:col-span-2"><label className="block text-sm font-medium text-gray-700 mb-1">سبب التوقف</label><input name="reasonForLeaving" value={formData.reasonForLeaving} onChange={(e) => setFormData({...formData, reasonForLeaving: e.target.value})} className="w-full mt-1 p-2 border rounded-lg" /></div>
-                                <div><label className="block text-sm font-medium text-gray-700 mb-1">حالة المستخدم</label><select name="status" value={formData.status} onChange={(e) => setFormData({...formData, status: e.target.value as CrmUser['status']})} className="w-full mt-1 p-2 border rounded-lg bg-white"><option value="Active">Active</option><option value="Inactive">Inactive</option></select></div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1">حالة المستخدم</label>
+                                    <select name="status" value={formData.status} onChange={(e) => setFormData({...formData, status: e.target.value as CrmUser['status']})} className="w-full mt-1 p-2 border rounded-lg bg-white">
+                                        <option value="Pending">قيد التفعيل</option>
+                                        <option value="Active">فعال</option>
+                                        <option value="Inactive">غير فعال</option>
+                                    </select>
+                                </div>
                                 <div><label className="block text-sm font-medium text-gray-700 mb-1">الدور</label>
                                     <select name="roleId" value={formData.roleId} onChange={(e) => setFormData({...formData, roleId: e.target.value})} className="w-full mt-1 p-2 border rounded-lg bg-white" required>
                                         <option value="">اختر دور...</option>
@@ -213,7 +278,7 @@ const UsersDataContent: React.FC = () => {
                     </div>
                 </div>
             )}
-        </main>
+        </div>
     );
 };
 export default UsersDataContent;

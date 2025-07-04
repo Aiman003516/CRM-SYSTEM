@@ -1,6 +1,6 @@
 // src/components/RolesManagementContent.tsx
-import React, { useState, useEffect } from 'react';
-import { collection, getDocs, addDoc, doc, updateDoc, deleteDoc, query, where } from 'firebase/firestore';
+import React, { useState, useEffect, useRef } from 'react';
+import { collection, getDocs, addDoc, doc, updateDoc, deleteDoc, query, where, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { logAction } from '../utils/logHelper';
@@ -32,13 +32,14 @@ const initialPermissions: Permissions = {
 };
 
 const permissionOptions: { key: keyof Permissions; label: string; levels: string[] }[] = [
+    // --- THIS IS THE UPDATED LINE ---
+    { key: 'reports', label: 'لوحة التحكم والتقارير', levels: ['write', 'read', 'none'] },
     { key: 'clients', label: 'العملاء', levels: ['write', 'read', 'none'] },
     { key: 'users', label: 'المستخدمين', levels: ['write', 'read', 'none'] },
     { key: 'reps', label: 'المناديب', levels: ['write', 'read', 'none'] },
     { key: 'offices', label: 'بيانات المكتب', levels: ['write', 'read', 'none'] },
     { key: 'auditOffices', label: 'مكاتب المراجعة', levels: ['write', 'read', 'none'] },
     { key: 'tasks', label: 'المهام', levels: ['write', 'read', 'none'] },
-    { key: 'reports', label: 'التقارير', levels: ['read', 'none'] },
     { key: 'roles', label: 'إدارة الأدوار', levels: ['write', 'read', 'none'] },
     { key: 'audit_log', label: 'السجل الرقابي', levels: ['read', 'none'] },
 ];
@@ -84,7 +85,7 @@ const RolesManagementContent: React.FC = () => {
 
     const handleFormSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!firmId || !user || !userProfile) return;
+        if (!firmId || !user || !userProfile || !userProfile.nameAr) return;
         setIsLoading(true);
         
         try {
@@ -100,7 +101,9 @@ const RolesManagementContent: React.FC = () => {
                 await logAction(user.uid, userProfile.nameAr, firmId, 'CREATE', 'Role', dataToSave.name);
             }
             
-            updateCurrentPermissions(dataToSave.permissions);
+            if(userProfile.roleId === editingRole?.id) {
+                updateCurrentPermissions(dataToSave.permissions);
+            }
             
             setIsFormOpen(false);
         } catch (error) {
@@ -153,9 +156,8 @@ const RolesManagementContent: React.FC = () => {
                                         العملاء: {permissionTranslations[role.permissions.clients]}, المستخدمين: {permissionTranslations[role.permissions.users]}
                                     </td>
                                     <td className="py-3 px-4 text-center space-x-2 space-x-reverse">
-                                        {/* --- UPDATED: Safety check removed from buttons --- */}
                                         <button onClick={() => openForm(role)} disabled={!canWrite} className="text-blue-600 hover:underline disabled:text-gray-400">تعديل</button>
-                                        <button onClick={() => handleDeleteRole(role.id)} disabled={!canWrite} className="text-red-600 hover:underline disabled:text-gray-400">حذف</button>
+                                        <button onClick={() => handleDeleteRole(role.id)} disabled={!canWrite || role.name === 'Super Admin'} className="text-red-600 hover:underline disabled:text-gray-400">حذف</button>
                                     </td>
                                 </tr>
                             ))}
@@ -177,7 +179,6 @@ const RolesManagementContent: React.FC = () => {
                                     onChange={e => setFormData(p => ({ ...p, name: e.target.value }))}
                                     className="w-full mt-1 p-2 border rounded-lg"
                                     required
-                                    // --- UPDATED: Safety check removed from input ---
                                 />
                             </div>
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -188,7 +189,6 @@ const RolesManagementContent: React.FC = () => {
                                             value={formData.permissions[option.key]}
                                             onChange={e => handlePermissionChange(option.key, e.target.value)}
                                             className="w-full mt-1 p-2 border rounded-lg bg-white"
-                                            // --- UPDATED: Safety check removed from select ---
                                         >
                                             {option.levels.map(level => (
                                                 <option key={level} value={level}>{permissionTranslations[level]}</option>
