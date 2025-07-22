@@ -52,6 +52,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     useEffect(() => {
         let notificationUnsubscribe: (() => void) | null = null;
         const authUnsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+            setAuthLoading(true); // <-- FIX APPLIED HERE
             console.log("AuthContext: Starting authentication check...");
             setUser(currentUser);
             if (notificationUnsubscribe) notificationUnsubscribe();

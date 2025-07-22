@@ -30,7 +30,6 @@ const SignupPage: React.FC = () => {
         if (planFromUrl && ['basic', 'pro', 'premium'].includes(planFromUrl)) {
             setSelectedPlan(planFromUrl);
         }
-        // If no plan is in the URL, it defaults to 'basic'
     }, [searchParams]);
 
 
@@ -61,16 +60,14 @@ const SignupPage: React.FC = () => {
 
             const batch = writeBatch(db);
 
-            // Create the Firm Document, now with the correct subscriptionType
             const firmRef = doc(collection(db, 'firms')); 
             batch.set(firmRef, {
                 firmName: firmName,
-                subscriptionType: selectedPlan, // <-- USE THE SELECTED PLAN HERE
+                subscriptionType: selectedPlan,
                 createdAt: serverTimestamp(),
                 ownerUid: user.uid
             });
 
-            // Create the Super Admin Role for this Firm
             const roleRef = doc(collection(db, 'roles')); 
             batch.set(roleRef, {
                 name: 'Super Admin',
@@ -79,10 +76,10 @@ const SignupPage: React.FC = () => {
                     clients: 'write', users: 'write', reps: 'write',
                     offices: 'write', auditOffices: 'write', tasks: 'write',
                     reports: 'read', roles: 'write',
+                    services: 'write', audit_log: 'read',
                 }
             });
 
-            // Create the User's Document in Firestore
             const userRef = doc(db, 'users', user.uid);
             batch.set(userRef, {
                 nameAr: nameAr, nameEn: nameEn, email: email,
@@ -107,7 +104,6 @@ const SignupPage: React.FC = () => {
         }
     };
 
-    // Helper to display a user-friendly plan name
     const getPlanDisplayName = (plan: string) => {
         if (plan === 'pro') return 'الاحترافية';
         if (plan === 'premium') return 'المميزة';
@@ -118,12 +114,16 @@ const SignupPage: React.FC = () => {
         <div className="bg-primary-light flex items-center justify-center min-h-screen p-4 font-tajawal">
             <div className="bg-white p-8 rounded-lg shadow-lg w-full max-w-lg text-right">
                 <h2 className="text-3xl font-bold text-center text-primary-dark mb-1">إنشاء حساب شركة جديد</h2>
-                <p className="text-center text-lg text-primary-medium mb-6">
+                <p className="text-center text-lg text-primary-medium mb-2">
                     أنت على وشك الاشتراك في الخطة <span className="font-bold">{getPlanDisplayName(selectedPlan)}</span>.
                 </p>
 
+                {/* --- NEWLY ADDED LOGIN LINK --- */}
+                <p className="text-center text-text-dark text-sm mb-6">
+                    لديك حساب بالفعل؟ <button type="button" onClick={() => navigate('/login', { replace: true })} className="font-semibold text-primary-medium hover:underline">تسجيل الدخول</button>
+                </p>
+
                 <form onSubmit={handleFirmSignup} className="space-y-4">
-                    {/* ... (The rest of the form JSX remains the same) ... */}
                     <div>
                         <label htmlFor="firmName" className="block text-text-dark font-medium mb-2">اسم الشركة</label>
                         <input type="text" id="firmName" value={firmName} onChange={(e) => setFirmName(e.target.value)} required className="w-full p-3 border rounded-md" />

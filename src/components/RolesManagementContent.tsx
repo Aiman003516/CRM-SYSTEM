@@ -12,6 +12,7 @@ export interface Permissions {
     offices: 'write' | 'read' | 'none';
     auditOffices: 'write' | 'read' | 'none';
     tasks: 'write' | 'read' | 'none';
+    services: 'write' | 'read' | 'none'; // Added services permission
     reports: 'read' | 'none';
     roles: 'write' | 'read' | 'none';
     audit_log: 'read' | 'none';
@@ -27,14 +28,15 @@ export interface Role {
 const initialPermissions: Permissions = {
     clients: 'none', users: 'none', reps: 'none',
     offices: 'none', auditOffices: 'none', tasks: 'none',
+    services: 'none', // Added here
     reports: 'none', roles: 'none',
     audit_log: 'none',
 };
 
 const permissionOptions: { key: keyof Permissions; label: string; levels: string[] }[] = [
-    // --- THIS IS THE UPDATED LABEL ---
     { key: 'reports', label: 'لوحة تحكم المدير والتقارير', levels: ['read', 'none'] },
     { key: 'clients', label: 'العملاء', levels: ['write', 'read', 'none'] },
+    { key: 'services', label: 'الخدمات', levels: ['write', 'read', 'none'] }, // And added here
     { key: 'users', label: 'المستخدمين', levels: ['write', 'read', 'none'] },
     { key: 'reps', label: 'المناديب', levels: ['write', 'read', 'none'] },
     { key: 'offices', label: 'بيانات المكتب', levels: ['write', 'read', 'none'] },

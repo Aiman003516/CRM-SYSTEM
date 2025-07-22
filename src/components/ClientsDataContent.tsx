@@ -9,6 +9,7 @@ import { useLayout } from '../context/LayoutContext';
 
 interface CrmUser { id: string; nameAr: string; }
 interface Office { id: string; nameAr: string; }
+interface Service { code: string; name: string; }
 
 interface Client { 
     id: string; 
@@ -17,7 +18,7 @@ interface Client {
     city: string; 
     officeId: string; 
     assignedEmployeeIds: string[]; 
-    services: string[]; 
+    services: Service[]; 
     createdBy?: string;
     createdAt?: Timestamp;
     lastModifiedBy?: string;
@@ -79,6 +80,12 @@ const ClientsDataContent: React.FC = () => {
         }
     };
 
+    const handleAddService = () => {
+        if (selectedClientIds.length === 1) {
+            navigate(`/dashboard/clients/${selectedClientIds[0]}/add-service`);
+        }
+    };
+
     const handleDoubleClickEdit = (clientId: string) => {
         if (!canWrite) return;
         navigate(`/dashboard/clients/edit/${clientId}`);
@@ -120,7 +127,7 @@ const ClientsDataContent: React.FC = () => {
             }
         }
     };
-    
+
     const handleRowClick = (id: string) => {
         setSelectedClientIds([id]);
     };
@@ -159,6 +166,7 @@ const ClientsDataContent: React.FC = () => {
                                 </button>
                                 {isOptionsOpen && (
                                     <div className="absolute top-full right-0 mt-2 w-48 bg-white rounded-md shadow-lg z-20 border">
+                                        <button onClick={handleAddService} disabled={selectedClientIds.length !== 1 || !canWrite} className="w-full text-right block px-4 py-2 text-sm hover:bg-gray-100 disabled:opacity-50">إضافة خدمة</button>
                                         <button onClick={handleEdit} disabled={selectedClientIds.length !== 1 || !canWrite} className="w-full text-right block px-4 py-2 text-sm hover:bg-gray-100 disabled:opacity-50">تعديل</button>
                                         <button onClick={handleDeleteSelected} disabled={!canWrite} className="w-full text-right block px-4 py-2 text-sm text-red-600 hover:bg-gray-100 disabled:opacity-50">حذف</button>
                                     </div>
@@ -176,7 +184,7 @@ const ClientsDataContent: React.FC = () => {
                                 <th className="text-right p-3">اسم العميل</th>
                                 <th className="text-right p-3">المدينة</th>
                                 <th className="text-right p-3">المكتب المسؤول</th>
-                                <th className="text-right p-3">الموظفين المسؤولين</th>
+                                <th className="text-right p-3">الخدمات</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -195,7 +203,10 @@ const ClientsDataContent: React.FC = () => {
                                         <td className="p-3">{client.nameAr}</td>
                                         <td className="p-3">{client.city}</td>
                                         <td className="p-3 text-sm">{assignedOffice?.nameAr || 'N/A'}</td>
-                                        <td className="p-3 text-sm">{client.assignedEmployeeIds.map(id => users.find(u => u.id === id)?.nameAr).filter(Boolean).join(', ')}</td>
+                                        {/* --- THIS IS THE FIX --- */}
+                                        <td className="p-3 text-sm">
+                                            {(client.services || []).map(s => `${s.name} (${s.code})`).join(', ')}
+                                        </td>
                                     </tr>
                                 );
                             })}
@@ -210,7 +221,7 @@ const ClientsDataContent: React.FC = () => {
                         <button onClick={() => setSelectedClientIds([])} className="absolute top-2 left-2 text-gray-500 hover:text-red-600">
                             <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                         </button>
-                        <h3 className="text-lg font-semibold text-primary-dark mb-3 border-b pb-2">  {selectedClient.nameAr}</h3>
+                        <h3 className="text-lg font-semibold text-primary-dark mb-3 border-b pb-2">سجل بيانات العميل: {selectedClient.nameAr}</h3>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 text-sm">
                             <div><span className="font-semibold text-gray-600">المدخل:</span><p className="text-gray-800 mt-1">{selectedClient.createdBy || '---'}</p></div>
                             <div><span className="font-semibold text-gray-600">تاريخ الإدخال:</span><p className="text-gray-800 mt-1">{selectedClient.createdAt ? `${selectedClient.createdAt.toDate().toLocaleString('ar-SA')} ( ${selectedClient.createdAt.toDate().toLocaleString('en-GB')} )` : '---'}</p></div>
