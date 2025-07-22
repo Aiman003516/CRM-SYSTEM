@@ -3,91 +3,196 @@ import React from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useLayout } from '../context/LayoutContext';
-import { 
-    HiOutlineHome, 
-    HiOutlineBuildingOffice2, 
-    HiOutlineUserGroup, 
-    HiOutlineIdentification, 
-    HiOutlineBriefcase, 
-    HiOutlineClipboardDocumentList, 
-    HiOutlineChartPie, 
-    HiOutlineShieldCheck, 
-    HiOutlineEye, 
+
+// MUI Components
+import {
+    Box,
+    Drawer,
+    List,
+    ListItem,
+    ListItemButton,
+    ListItemIcon,
+    ListItemText,
+    Typography,
+    useTheme
+} from '@mui/material';
+
+// Icons
+import {
+    HiOutlineHome,
+    HiOutlineBuildingOffice2,
+    HiOutlineUserGroup,
+    HiOutlineIdentification,
+    HiOutlineBriefcase,
+    HiOutlineClipboardDocumentList,
+    HiOutlineChartPie,
+    HiOutlineShieldCheck,
+    HiOutlineEye,
     HiOutlineArrowLeftOnRectangle,
     HiOutlineBuildingLibrary,
-    HiOutlineCog // New icon for Services
+    HiOutlineCog
 } from 'react-icons/hi2';
 
-const NavItem: React.FC<{ to: string; icon: React.ReactNode; label: string; isOpen: boolean }> = ({ to, icon, label, isOpen }) => {
-    const location = useLocation();
-    const isActive = location.pathname === to || (to !== '/dashboard' && location.pathname.startsWith(to));
+// NavItem Component
+interface NavItemProps {
+    to: string;
+    icon: React.ReactNode;
+    label: string;
+}
 
-    // Special handling for the main dashboard link to only be active on the index route
-    const isDashboardActive = location.pathname === '/dashboard';
+const NavItem: React.FC<NavItemProps> = ({ to, icon, label }) => {
+    const theme = useTheme();
+    const { palette } = theme;
+    const location = useLocation();
+    const { isSidebarOpen } = useLayout();
+
+    const isActive = (to === '/dashboard' && location.pathname === '/dashboard') || (to !== '/dashboard' && location.pathname.startsWith(to));
 
     return (
-        <li>
-            <NavLink
+        <ListItem disablePadding>
+            <ListItemButton
+                component={NavLink}
                 to={to}
-                className={`flex items-center p-3 my-1 rounded-lg transition-colors duration-200 text-primary-light/80 hover:bg-white/10 relative ${
-                    isOpen ? 'space-x-4 space-x-reverse' : 'justify-center'
-                } ${
-                    (to === '/dashboard' ? isDashboardActive : isActive) ? 'bg-primary-medium text-white font-semibold shadow-inner' : ''
-                }`}
+                sx={{
+                    py: 0.5,
+                    px: isSidebarOpen ? 3 : 2.5,
+                    my: 0.25,
+                    borderRadius: 0,
+                    color: (palette.primary as any).contrastText,
+                    opacity: 0.8,
+                    position: 'relative',
+                    transition: 'all 0.2s ease-in-out',
+                    backgroundColor: isActive ? palette.primary.main : 'transparent',
+                    ...(isActive && {
+                        opacity: 1,
+                        fontWeight: 'bold',
+                        '&::after': {
+                            content: '""',
+                            position: 'absolute',
+                            right: 0,
+                            top: 0,
+                            height: '100%',
+                            width: '4px',
+                            backgroundColor: palette.primary.light,
+                        }
+                    }),
+                    '&:hover': {
+                        backgroundColor: palette.action.hover,
+                        opacity: 1,
+                    },
+                }}
             >
-                {(to === '/dashboard' ? isDashboardActive : isActive) && <div className="absolute right-0 top-0 h-full w-1 bg-primary-light rounded-r-full"></div>}
-                <span className="h-6 w-6 flex items-center justify-center text-xl">{icon}</span>
-                <span className={`font-medium whitespace-nowrap ${isOpen ? 'block' : 'hidden'}`}>{label}</span>
-            </NavLink>
-        </li>
+                <ListItemIcon sx={{ minWidth: 0, color: 'inherit', fontSize: '1.5rem' }}>
+                    {icon}
+                </ListItemIcon>
+                {isSidebarOpen && (
+                    <ListItemText
+                        primary={label}
+                        sx={{
+                            mr: 3,
+                            whiteSpace: 'nowrap',
+                            '& .MuiTypography-root': {
+                                fontWeight: isActive ? '600' : '500',
+                            }
+                        }}
+                    />
+                )}
+            </ListItemButton>
+        </ListItem>
     );
 };
 
-
+// Main Sidebar Component
 const Sidebar: React.FC = () => {
+    const theme = useTheme();
+    const { palette } = theme;
     const { isSidebarOpen } = useLayout();
     const { logout, hasPermission } = useAuth();
-    
-    // This is the only line that needs to change. The link is now always /dashboard.
+
     const overviewLink = "/dashboard";
 
     return (
-        <aside className={`h-full bg-gradient-to-b from-primary-dark to-[#0a2d2e] text-primary-light flex-shrink-0 flex flex-col shadow-2xl transition-all duration-300 ease-in-out overflow-hidden ${isSidebarOpen ? 'w-64' : 'w-20'}`}>
-            <div className={`text-center py-6 border-b border-primary-medium/20 transition-all duration-300 ${isSidebarOpen ? 'mb-4 px-4' : 'mb-2 px-2'}`}>
-                <h1 className={`font-bold text-white tracking-wider transition-all duration-300 ${isSidebarOpen ? 'text-4xl' : 'text-xl'}`} style={{ textShadow: '0 2px 4px rgba(0,0,0,0.5)' }}>
+        <Drawer
+            variant="permanent"
+            anchor="right"
+            sx={{
+                width: isSidebarOpen ? 256 : 80,
+                flexShrink: 0,
+                '& .MuiDrawer-paper': {
+                    width: isSidebarOpen ? 256 : 80,
+                    boxSizing: 'border-box',
+                    border: 'none',
+                    overflowX: 'hidden',
+                    background: `linear-gradient(180deg, ${palette.primary.dark} 0%, #0a2d2e 100%)`,
+                    color: (palette.primary as any).contrastText,
+                    transition: theme.transitions.create('width', {
+                        easing: theme.transitions.easing.sharp,
+                        duration: theme.transitions.duration.enteringScreen,
+                    }),
+                },
+            }}
+        >
+            <Box sx={{ textAlign: 'center', py: 3, px: 2, borderBottom: `1px solid ${(palette.primary as any).light}20` }}>
+                <Typography
+                    variant={isSidebarOpen ? 'h4' : 'h6'}
+                    color="white"
+                    fontWeight="bold"
+                    sx={{ textShadow: '0 2px 4px rgba(0,0,0,0.5)', transition: 'font-size 0.3s' }}
+                >
                     {isSidebarOpen ? 'دفاتر' : 'D'}
-                </h1>
-                <p className={`text-sm text-primary-light/60 mt-1 ${isSidebarOpen ? 'block' : 'hidden'}`}>
+                </Typography>
+                <Typography
+                    variant="caption"
+                    sx={{
+                        color: `${(palette.primary as any).light}99`,
+                        mt: 0.5,
+                        display: isSidebarOpen ? 'block' : 'none'
+                    }}
+                >
                     نظام إدارة علاقات العملاء
-                </p>
-            </div>
+                </Typography>
+            </Box>
 
-            <nav className="flex-1 overflow-y-auto custom-scrollbar">
-                <ul className="space-y-1 px-2">
-                    <NavItem to={overviewLink} icon={<HiOutlineHome />} label="نظرة عامة" isOpen={isSidebarOpen} />
-                    {hasPermission('reports', 'read') && <NavItem to="/dashboard/reports" icon={<HiOutlineChartPie />} label="التقارير" isOpen={isSidebarOpen} />}
-                    {hasPermission('audit_log', 'read') && <NavItem to="/dashboard/audit-log" icon={<HiOutlineEye />} label="السجل الرقابي" isOpen={isSidebarOpen} />}
-                    
-                    <hr className={`my-4 transition-all duration-300 ${isSidebarOpen ? 'border-white/10' : 'border-transparent'}`} />
+            <List sx={{ flexGrow: 1, px: 1, overflowY: 'auto' }} className="custom-scrollbar">
+                {/* All items are now in a single, continuous list */}
+                <NavItem to={overviewLink} icon={<HiOutlineHome />} label="نظرة عامة" />
+                {hasPermission('reports', 'read') && <NavItem to="/dashboard/reports" icon={<HiOutlineChartPie />} label="التقارير" />}
+                {hasPermission('audit_log', 'read') && <NavItem to="/dashboard/audit-log" icon={<HiOutlineEye />} label="السجل الرقابي" />}
+                {hasPermission('offices', 'read') && <NavItem to="/dashboard/office-data" icon={<HiOutlineBuildingOffice2 />} label="بيانات المكتب" />}
+                {hasPermission('clients', 'read') && <NavItem to="/dashboard/clients" icon={<HiOutlineUserGroup />} label="العملاء" />}
+                {hasPermission('users', 'read') && <NavItem to="/dashboard/users" icon={<HiOutlineIdentification />} label="المستخدمين" />}
+                {hasPermission('reps', 'read') && <NavItem to="/dashboard/reps" icon={<HiOutlineBriefcase />} label="المناديب" />}
+                {hasPermission('auditOffices', 'read') && <NavItem to="/dashboard/audit-offices" icon={<HiOutlineBuildingLibrary />} label="مكاتب المراجعة" />}
+                {hasPermission('tasks', 'read') && <NavItem to="/dashboard/tasks" icon={<HiOutlineClipboardDocumentList />} label="المهام" />}
+                {hasPermission('services', 'write') && <NavItem to="/dashboard/services" icon={<HiOutlineCog />} label="الخدمات" />}
+                {hasPermission('roles', 'write') && <NavItem to="/dashboard/roles-management" icon={<HiOutlineShieldCheck />} label="الأدوار والصلاحيات" />}
+            </List>
 
-                    {hasPermission('offices', 'read') && <NavItem to="/dashboard/office-data" icon={<HiOutlineBuildingOffice2 />} label="بيانات المكتب" isOpen={isSidebarOpen} />}
-                    {hasPermission('clients', 'read') && <NavItem to="/dashboard/clients" icon={<HiOutlineUserGroup />} label="العملاء" isOpen={isSidebarOpen} />}
-                    {hasPermission('users', 'read') && <NavItem to="/dashboard/users" icon={<HiOutlineIdentification />} label="المستخدمين" isOpen={isSidebarOpen} />}
-                    {hasPermission('reps', 'read') && <NavItem to="/dashboard/reps" icon={<HiOutlineBriefcase />} label="المناديب" isOpen={isSidebarOpen} />}
-                    {hasPermission('auditOffices', 'read') && <NavItem to="/dashboard/audit-offices" icon={<HiOutlineBuildingLibrary />} label="مكاتب المراجعة" isOpen={isSidebarOpen} />}
-                    {hasPermission('tasks', 'read') && <NavItem to="/dashboard/tasks" icon={<HiOutlineClipboardDocumentList />} label="المهام" isOpen={isSidebarOpen} />}
-                    {hasPermission('services', 'write') && <NavItem to="/dashboard/services" icon={<HiOutlineCog />} label="الخدمات" isOpen={isSidebarOpen} />}
-                    {hasPermission('roles', 'write') && <NavItem to="/dashboard/roles-management" icon={<HiOutlineShieldCheck />} label="الأدوار والصلاحيات" isOpen={isSidebarOpen} />}
-                </ul>
-            </nav>
-
-            <div className={`pt-4 mt-auto border-t transition-colors duration-300 ${isSidebarOpen ? 'border-white/10 px-4' : 'border-transparent px-2'}`}>
-                 <button onClick={logout} className={`w-full flex items-center p-3 rounded-lg transition-colors duration-200 text-red-400 hover:bg-red-500/20 hover:text-white ${isSidebarOpen ? 'space-x-4 space-x-reverse' : 'justify-center'}`}>
-                    <span className="h-6 w-6 flex items-center justify-center text-xl"><HiOutlineArrowLeftOnRectangle /></span>
-                    <span className={`font-medium whitespace-nowrap ${isSidebarOpen ? 'block' : 'hidden'}`}>تسجيل الخروج</span>
-                </button>
-            </div>
-        </aside>
+            <Box sx={{ p: 2, mt: 'auto', borderTop: `1px solid ${(palette.primary as any).light}20` }}>
+                 <ListItemButton
+                    onClick={logout}
+                    sx={{
+                        borderRadius: 0,
+                        justifyContent: isSidebarOpen ? 'initial' : 'center',
+                        color: '#f87171',
+                        '&:hover': {
+                            backgroundColor: '#ef444420',
+                            color: 'white',
+                        },
+                    }}
+                 >
+                    <ListItemIcon sx={{ minWidth: 0, color: 'inherit', fontSize: '1.5rem', pl: isSidebarOpen ? 0 : 0.5 }}>
+                        <HiOutlineArrowLeftOnRectangle />
+                    </ListItemIcon>
+                    {isSidebarOpen && (
+                        <ListItemText
+                            primary="تسجيل الخروج"
+                            sx={{ mr: 3, whiteSpace: 'nowrap' }}
+                        />
+                    )}
+                </ListItemButton>
+            </Box>
+        </Drawer>
     );
 };
 

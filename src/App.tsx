@@ -1,14 +1,19 @@
 // src/App.tsx
-import React, {type ReactNode } from 'react';
+import React, { type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LayoutProvider } from './context/LayoutContext';
 
+// --- Imports for Theming ---
+import { CssBaseline, ThemeProvider } from "@mui/material";
+import { ColorModeContext, useMode } from "./theme/theme";
+
+// --- Your Page and Component Imports ---
 import DashboardLayout from './layout/DashboardLayout';
 import LoginPage from './pages/LoginPage';
 import SignupPage from './pages/SignupPage';
 import LandingPage from './pages/LandingPage';
-import AdminDashboardContent from './components/AdminDashboardContent'; // Use the main dashboard
+import AdminDashboardContent from './components/AdminDashboardContent';
 import ReportsContent from './components/ReportsContent';
 import SettingsContent from './components/SettingsContent';
 import ProfileContent from './components/ProfileContent';
@@ -16,8 +21,6 @@ import UsersDataContent from './components/UsersDataContent';
 import RolesManagementContent from './components/RolesManagementContent';
 import ClientsDataContent from './components/ClientsDataContent';
 import ClientFormPage from './components/ClientFormPage';
-// ClientDetailPage is no longer needed as a separate page
-// SalesPipelinePage is no longer needed as a separate page
 import RepsDataContent from './components/RepsDataContent';
 import OfficeDataContent from './components/OfficeDataContent';
 import AuditOfficesContent from './components/AuditOfficesContent';
@@ -28,6 +31,7 @@ import AuditLogContent from './components/AuditLogContent';
 import ServicesContent from './components/ServicesContent';
 import ServiceFormPage from './components/ServiceFormPage';
 
+// --- Route Components (Unchanged) ---
 const ProtectedRoute: React.FC<{ children: ReactNode }> = ({ children }) => {
     const { user, authLoading } = useAuth();
     if (authLoading) return <div className="flex justify-center items-center h-screen">Loading...</div>;
@@ -48,7 +52,7 @@ const AppContent: React.FC = () => {
             <Route path="/signup" element={<PublicRoute><SignupPage /></PublicRoute>} />
 
             <Route path="/dashboard" element={<ProtectedRoute><LayoutProvider><DashboardLayout /></LayoutProvider></ProtectedRoute>}>
-                <Route index element={<AdminDashboardContent />} /> {/* Simplified to one dashboard */}
+                <Route index element={<AdminDashboardContent />} />
                 <Route path="reports" element={<ReportsContent />} />
                 <Route path="settings" element={<SettingsContent />} />
                 <Route path="profile" element={<ProfileContent />} />
@@ -73,12 +77,28 @@ const AppContent: React.FC = () => {
     );
 };
 
-const App: React.FC = () => (
-    <AuthProvider>
-        <BrowserRouter>
-            <AppContent />
-        </BrowserRouter>
-    </AuthProvider>
-);
+
+// --- Main App Component (Updated) ---
+const App: React.FC = () => {
+    // This hook gets our theme and the color mode toggle function
+    const [theme, colorMode] = useMode();
+
+    return (
+        <AuthProvider>
+            <ColorModeContext.Provider value={colorMode}>
+                <ThemeProvider theme={theme}>
+                    {/* CssBaseline resets browser-specific styles for consistency */}
+                    <CssBaseline />
+                    {/* Set the text direction to RTL for the entire application */}
+                    <div dir="rtl">
+                        <BrowserRouter>
+                            <AppContent />
+                        </BrowserRouter>
+                    </div>
+                </ThemeProvider>
+            </ColorModeContext.Provider>
+        </AuthProvider>
+    );
+};
 
 export default App;
