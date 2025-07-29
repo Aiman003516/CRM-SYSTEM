@@ -1,7 +1,7 @@
 // src/components/UsersDataContent.tsx
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { collection, getDocs, addDoc, doc, writeBatch, updateDoc, query, where, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { collection, getDocs, doc, writeBatch, updateDoc, query, where, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { logAction } from '../utils/logHelper';

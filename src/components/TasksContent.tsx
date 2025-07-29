@@ -1,5 +1,5 @@
 // src/components/TasksContent.tsx
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect} from 'react';
 import { collection, query, where, onSnapshot, doc, updateDoc, getDocs, orderBy, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';

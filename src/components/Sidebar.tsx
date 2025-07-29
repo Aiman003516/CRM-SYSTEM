@@ -4,36 +4,17 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useLayout } from '../context/LayoutContext';
 
-// MUI Components
 import {
-    Box,
-    Drawer,
-    List,
-    ListItem,
-    ListItemButton,
-    ListItemIcon,
-    ListItemText,
-    Typography,
-    useTheme
+    Box, Drawer, List, ListItem, ListItemButton,
+    ListItemIcon, ListItemText, Typography, useTheme
 } from '@mui/material';
 
-// Icons
 import {
-    HiOutlineHome,
-    HiOutlineBuildingOffice2,
-    HiOutlineUserGroup,
-    HiOutlineIdentification,
-    HiOutlineBriefcase,
-    HiOutlineClipboardDocumentList,
-    HiOutlineChartPie,
-    HiOutlineShieldCheck,
-    HiOutlineEye,
-    HiOutlineArrowLeftOnRectangle,
-    HiOutlineBuildingLibrary,
-    HiOutlineCog
+    HiOutlineHome, HiOutlineBuildingOffice2, HiOutlineUserGroup, HiOutlineIdentification,
+    HiOutlineBriefcase, HiOutlineClipboardDocumentList, HiOutlineChartPie, HiOutlineShieldCheck,
+    HiOutlineEye, HiOutlineArrowLeftOnRectangle, HiOutlineBuildingLibrary, HiOutlineCog, HiOutlineShoppingBag
 } from 'react-icons/hi2';
 
-// NavItem Component
 interface NavItemProps {
     to: string;
     icon: React.ReactNode;
@@ -54,32 +35,19 @@ const NavItem: React.FC<NavItemProps> = ({ to, icon, label }) => {
                 component={NavLink}
                 to={to}
                 sx={{
-                    py: 0.5,
-                    px: isSidebarOpen ? 3 : 2.5,
-                    my: 0.25,
-                    borderRadius: 0,
+                    py: 0.5, px: isSidebarOpen ? 3 : 2.5, my: 0.25,
                     color: (palette.primary as any).contrastText,
-                    opacity: 0.8,
-                    position: 'relative',
+                    opacity: 0.8, position: 'relative',
                     transition: 'all 0.2s ease-in-out',
                     backgroundColor: isActive ? palette.primary.main : 'transparent',
                     ...(isActive && {
                         opacity: 1,
-                        fontWeight: 'bold',
                         '&::after': {
-                            content: '""',
-                            position: 'absolute',
-                            right: 0,
-                            top: 0,
-                            height: '100%',
-                            width: '4px',
-                            backgroundColor: palette.primary.light,
+                            content: '""', position: 'absolute', right: 0, top: 0,
+                            height: '100%', width: '4px', backgroundColor: palette.primary.light,
                         }
                     }),
-                    '&:hover': {
-                        backgroundColor: palette.action.hover,
-                        opacity: 1,
-                    },
+                    '&:hover': { backgroundColor: palette.action.hover, opacity: 1 },
                 }}
             >
                 <ListItemIcon sx={{ minWidth: 0, color: 'inherit', fontSize: '1.5rem' }}>
@@ -89,7 +57,6 @@ const NavItem: React.FC<NavItemProps> = ({ to, icon, label }) => {
                     <ListItemText
                         primary={label}
                         sx={{
-                            mr: 3,
                             whiteSpace: 'nowrap',
                             '& .MuiTypography-root': {
                                 fontWeight: isActive ? '600' : '500',
@@ -102,14 +69,11 @@ const NavItem: React.FC<NavItemProps> = ({ to, icon, label }) => {
     );
 };
 
-// Main Sidebar Component
 const Sidebar: React.FC = () => {
     const theme = useTheme();
     const { palette } = theme;
     const { isSidebarOpen } = useLayout();
     const { logout, hasPermission } = useAuth();
-
-    const overviewLink = "/dashboard";
 
     return (
         <Drawer
@@ -135,28 +99,23 @@ const Sidebar: React.FC = () => {
             <Box sx={{ textAlign: 'center', py: 3, px: 2, borderBottom: `1px solid ${(palette.primary as any).light}20` }}>
                 <Typography
                     variant={isSidebarOpen ? 'h4' : 'h6'}
-                    color="white"
-                    fontWeight="bold"
+                    color="white" fontWeight="bold"
                     sx={{ textShadow: '0 2px 4px rgba(0,0,0,0.5)', transition: 'font-size 0.3s' }}
                 >
                     {isSidebarOpen ? 'دفاتر' : 'D'}
                 </Typography>
                 <Typography
                     variant="caption"
-                    sx={{
-                        color: `${(palette.primary as any).light}99`,
-                        mt: 0.5,
-                        display: isSidebarOpen ? 'block' : 'none'
-                    }}
+                    sx={{ color: `${(palette.primary as any).light}99`, mt: 0.5, display: isSidebarOpen ? 'block' : 'none' }}
                 >
                     نظام إدارة علاقات العملاء
                 </Typography>
             </Box>
 
-            <List sx={{ flexGrow: 1, px: 1, overflowY: 'auto' }} className="custom-scrollbar">
-                {/* All items are now in a single, continuous list */}
-                <NavItem to={overviewLink} icon={<HiOutlineHome />} label="نظرة عامة" />
+            <List sx={{ flexGrow: 1, px: 1, overflowY: 'auto' }}>
+                <NavItem to="/dashboard" icon={<HiOutlineHome />} label="نظرة عامة" />
                 {hasPermission('reports', 'read') && <NavItem to="/dashboard/reports" icon={<HiOutlineChartPie />} label="التقارير" />}
+                <NavItem to="/dashboard/report-marketplace" icon={<HiOutlineShoppingBag />} label="متجر التقارير" />
                 {hasPermission('audit_log', 'read') && <NavItem to="/dashboard/audit-log" icon={<HiOutlineEye />} label="السجل الرقابي" />}
                 {hasPermission('offices', 'read') && <NavItem to="/dashboard/office-data" icon={<HiOutlineBuildingOffice2 />} label="بيانات المكتب" />}
                 {hasPermission('clients', 'read') && <NavItem to="/dashboard/clients" icon={<HiOutlineUserGroup />} label="العملاء" />}
@@ -172,7 +131,6 @@ const Sidebar: React.FC = () => {
                  <ListItemButton
                     onClick={logout}
                     sx={{
-                        borderRadius: 0,
                         justifyContent: isSidebarOpen ? 'initial' : 'center',
                         color: '#f87171',
                         '&:hover': {
@@ -181,14 +139,11 @@ const Sidebar: React.FC = () => {
                         },
                     }}
                  >
-                    <ListItemIcon sx={{ minWidth: 0, color: 'inherit', fontSize: '1.5rem', pl: isSidebarOpen ? 0 : 0.5 }}>
+                    <ListItemIcon sx={{ minWidth: 0, color: 'inherit', fontSize: '1.5rem' }}>
                         <HiOutlineArrowLeftOnRectangle />
                     </ListItemIcon>
                     {isSidebarOpen && (
-                        <ListItemText
-                            primary="تسجيل الخروج"
-                            sx={{ mr: 3, whiteSpace: 'nowrap' }}
-                        />
+                        <ListItemText primary="تسجيل الخروج" />
                     )}
                 </ListItemButton>
             </Box>

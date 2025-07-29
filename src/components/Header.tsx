@@ -1,8 +1,9 @@
 // src/components/Header.tsx
-import React, { useState, useContext } from 'react'; // Added useContext
+import React, { useState, useContext } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next'; // Import the translation hook
 import { useAuth } from '../context/AuthContext';
-import { ColorModeContext } from '../theme/theme'; // Import the context
+import { ColorModeContext } from '../theme/theme';
 
 // --- Material-UI Imports ---
 import {
@@ -18,8 +19,9 @@ import {
     useTheme,
     Button
 } from '@mui/material';
+import LanguageIcon from '@mui/icons-material/Language'; // Icon for the new menu
 
-// --- MUI Icons (Added Light/Dark Mode icons) ---
+// --- MUI Icons ---
 import { 
     NotificationsOutlined, 
     SettingsOutlined, 
@@ -34,10 +36,12 @@ const Header: React.FC = () => {
     const { user, userProfile, logout, notifications, markNotificationAsRead, markAllNotificationsAsRead } = useAuth();
     const navigate = useNavigate();
     const theme = useTheme();
-    const colorMode = useContext(ColorModeContext); // Use the context to get the toggle function
+    const colorMode = useContext(ColorModeContext);
+    const { i18n } = useTranslation(); // Get the i18n instance
 
     const [userMenuAnchor, setUserMenuAnchor] = useState<null | HTMLElement>(null);
     const [notificationMenuAnchor, setNotificationMenuAnchor] = useState<null | HTMLElement>(null);
+    const [languageMenuAnchor, setLanguageMenuAnchor] = useState<null | HTMLElement>(null);
 
     const unreadCount = notifications.filter(n => !n.isRead).length;
     const displayName = userProfile?.nameAr || user?.displayName || 'المستخدم';
@@ -47,7 +51,15 @@ const Header: React.FC = () => {
 
     const handleNotificationMenuOpen = (event: React.MouseEvent<HTMLElement>) => setNotificationMenuAnchor(event.currentTarget);
     const handleNotificationMenuClose = () => setNotificationMenuAnchor(null);
+
+    const handleLanguageMenuOpen = (event: React.MouseEvent<HTMLElement>) => setLanguageMenuAnchor(event.currentTarget);
+    const handleLanguageMenuClose = () => setLanguageMenuAnchor(null);
     
+    const handleLanguageChange = (lang: string) => {
+        i18n.changeLanguage(lang);
+        handleLanguageMenuClose();
+    };
+
     const handleLogoutClick = () => {
         logout();
         handleUserMenuClose();
@@ -86,6 +98,25 @@ const Header: React.FC = () => {
             {/* ICONS AND USER MENU */}
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 
+                {/* --- LANGUAGE SWITCHER --- */}
+                <Tooltip title="Language">
+                    <Button
+                        onClick={handleLanguageMenuOpen}
+                        sx={{ color: 'text.primary', textTransform: 'none' }}
+                        startIcon={<LanguageIcon />}
+                    >
+                        {i18n.language === 'ar' ? 'العربية' : 'English'}
+                    </Button>
+                </Tooltip>
+                <Menu
+                    anchorEl={languageMenuAnchor}
+                    open={Boolean(languageMenuAnchor)}
+                    onClose={handleLanguageMenuClose}
+                >
+                    <MenuItem onClick={() => handleLanguageChange('ar')} selected={i18n.language === 'ar'}>العربية</MenuItem>
+                    <MenuItem onClick={() => handleLanguageChange('en')} selected={i18n.language === 'en'}>English</MenuItem>
+                </Menu>
+
                 {/* --- THEME TOGGLE BUTTON --- */}
                 <Tooltip title="Toggle Theme">
                     <IconButton onClick={colorMode.toggleColorMode}>

@@ -1,11 +1,13 @@
+// src/theme.ts
 import { createContext, useState, useMemo } from "react";
 import { createTheme } from "@mui/material/styles";
+import { useTranslation } from 'react-i18next';
 import type { Theme, ThemeOptions } from "@mui/material/styles";
 
 // Define the color mode type
 type Mode = 'light' | 'dark';
 
-// Color tokens for LIGHT MODE (from your index.css)
+// Color tokens for LIGHT MODE (UNCHANGED)
 export const lightTokens = {
   primary: {
     dark: "#0F3D3E",
@@ -25,52 +27,54 @@ export const lightTokens = {
   },
 };
 
-// Color tokens for DARK MODE (from the example dashboard)
+// --- UPDATED: Branded color tokens for DARK MODE ---
 export const darkTokens = {
-    grey: {
-        100: "#e0e0e0",
-        200: "#c2c2c2",
-        300: "#a3a3a3",
-        400: "#858585",
-        500: "#666666",
-        600: "#525252",
-        700: "#3d3d3d",
-        800: "#292929",
-        900: "#141414",
-    },
-    primary: {
-        100: "#d0d1d5",
-        200: "#a1a4ab",
-        300: "#727681",
-        400: "#1F2A40", // Main paper/card color
-        500: "#141b2d", // Main background color
-    },
-    greenAccent: {
-        500: "#4cceac",
-    },
+  primary: {
+    dark: "#D2E8E3", // Light color for primary accents
+    main: "#467373", // Medium color for secondary accents
+    light: "#0F3D3E", // Dark color used for paper background
+  },
+  hover: {
+    medium: "#5E8C8C",
+  },
+  text: {
+    light: "#FFFFFF", // Primary text will be light
+    dark: "#E0E0E0",  // Secondary text will be a lighter grey
+  },
+  background: {
+    default: "#0A2D2E", // A slightly darker version of your primary-dark for the main background
+    paper: "#0F3D3E",   // Your primary-dark color for cards and surfaces
+  },
 };
 
+
 // Function that returns theme settings based on the mode
-export const themeSettings = (mode: Mode): ThemeOptions => {
+export const themeSettings = (mode: Mode, dir: 'rtl' | 'ltr'): ThemeOptions => {
   return {
+    direction: dir, // <-- DYNAMIC DIRECTION
     palette: {
       mode: mode,
       ...(mode === 'dark'
         ? { // Dark Mode Palette
             primary: {
-              main: darkTokens.primary[400],
+              main: darkTokens.primary.dark,
+              dark: darkTokens.primary.main,
+              light: darkTokens.primary.light,
             },
             secondary: {
-              main: darkTokens.greenAccent[500],
+              main: darkTokens.primary.main,
             },
             background: {
-              default: darkTokens.primary[500],
-              paper: darkTokens.primary[400],
+              default: darkTokens.background.default,
+              paper: darkTokens.background.paper,
             },
             text: {
-              primary: darkTokens.grey[100],
-              secondary: darkTokens.grey[300],
+              primary: darkTokens.text.light,
+              secondary: darkTokens.text.dark,
             },
+            action: {
+              hover: darkTokens.hover.medium,
+            }
           }
         : { // Light Mode Palette
             primary: {
@@ -110,6 +114,7 @@ export const ColorModeContext = createContext<IColorModeContext>({
 });
 
 export const useMode = (): [Theme, IColorModeContext] => {
+  const { i18n } = useTranslation();
   const [mode, setMode] = useState<Mode>('light');
 
   const colorMode = useMemo(
@@ -120,6 +125,10 @@ export const useMode = (): [Theme, IColorModeContext] => {
     []
   );
 
-  const theme = useMemo(() => createTheme(themeSettings(mode)), [mode]);
+  const theme = useMemo(() => {
+    const dir = i18n.dir();
+    return createTheme(themeSettings(mode, dir));
+  }, [mode, i18n.language]); // Re-create theme when mode OR language changes
+
   return [theme, colorMode];
 };

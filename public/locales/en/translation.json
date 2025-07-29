@@ -1,0 +1,33 @@
+{
+  "toolbar": {
+    "columns": "Columns",
+    "filters": "Filters",
+    "density": "Density",
+    "export": "Export",
+    "searchPlaceholder": "Search...",
+    "deleteSelected": "Delete Selected",
+    "selected": "selected"
+  },
+  "buttons": {
+    "add": "Add",
+    "saveChanges": "Save Changes",
+    "reset": "Reset",
+    "showAll": "Show All",
+    "hideAll": "Hide All",
+    "applyFilters": "Apply Filters",
+    "addRule": "Add Rule"
+  },
+  "density": {
+    "compact": "Compact",
+    "standard": "Standard",
+    "comfortable": "Comfortable"
+  },
+  "exportMenu": {
+    "csv": "Export as CSV",
+    "excel": "Export as Excel",
+    "pdf": "Export as PDF"
+  },
+  "resources": {
+    "clients": "Clients"
+  }
+}

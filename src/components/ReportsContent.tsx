@@ -1,64 +1,138 @@
 // src/components/ReportsContent.tsx
-import React, { useState } from 'react';
-import { useAuth } from '../context/AuthContext'; // Import useAuth
+import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { collection, query, where, onSnapshot, orderBy } from 'firebase/firestore';
+import { db } from '../firebase';
+
+// --- Material-UI Imports ---
+import {
+    Box,
+    Button,
+    Typography,
+    Paper,
+    List,
+    ListItem,
+    ListItemButton, // <-- IMPORT THE CORRECT COMPONENT
+    ListItemText,
+    ListItemIcon,
+    Divider,
+    CircularProgress
+} from '@mui/material';
+import AddCircleOutlineIcon from '@mui/icons-material/AddCircleOutline';
+import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
+import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
+
+// Define the structure of a saved report document
+interface SavedReport {
+  id: string;
+  reportName: string;
+  description?: string;
+  createdAt: {
+    toDate: () => Date;
+  };
+}
 
 const ReportsContent: React.FC = () => {
-    const { hasPermission } = useAuth(); // Get permission checker
-    const [reportDetail, setReportDetail] = useState<{ title: string; content: string } | null>(null);
+    const { hasPermission, firmId } = useAuth();
+    const navigate = useNavigate();
+    const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
+    const [isLoading, setIsLoading] = useState(true);
 
-    const showReportDetail = (reportType: string) => {
-        let rTitle = '';
-        let rContent = '';
-        switch(reportType) {
-            case 'sales-report':
-                rTitle = 'تقرير المبيعات الشهري المفصل';
-                rContent = '...';
-                break;
-            case 'users-report':
-                rTitle = 'تقرير نشاط المستخدمين';
-                rContent = '...';
-                break;
-            case 'financial-report':
-                rTitle = 'تقرير النظرة العامة المالية';
-                rContent = '...';
-                break;
-            default:
-                rTitle = 'تفاصيل التقرير';
-                rContent = 'لا توجد تفاصيل.';
-        }
-        setReportDetail({ title: rTitle, content: rContent });
-    };
-    
-    // Check for read permission
+    useEffect(() => {
+        if (!firmId) return;
+
+        const reportsQuery = query(
+            collection(db, "savedReports"),
+            where("firmId", "==", firmId),
+            orderBy("createdAt", "desc")
+        );
+
+        const unsubscribe = onSnapshot(reportsQuery, (snapshot) => {
+            const reportsData = snapshot.docs.map(doc => ({
+                id: doc.id,
+                ...doc.data()
+            } as SavedReport));
+            setSavedReports(reportsData);
+            setIsLoading(false);
+        }, (error) => {
+            console.error("Error fetching saved reports:", error);
+            setIsLoading(false);
+        });
+
+        return () => unsubscribe(); // Cleanup listener on unmount
+    }, [firmId]);
+
     if (!hasPermission('reports', 'read')) {
-        return <div className="p-8 text-center text-red-500 bg-red-50 rounded-lg">ليس لديك الصلاحية لعرض التقارير.</div>;
+        return (
+            <Box sx={{ p: 4, textAlign: 'center' }}>
+                <Typography color="error">ليس لديك الصلاحية لعرض التقارير.</Typography>
+            </Box>
+        );
     }
 
     return (
-        <main className="flex-1 p-6 bg-dashboard-bg rounded-lg shadow-md">
-            <h1 className="text-2xl font-semibold text-primary-dark mb-4">التقارير</h1>
-            <p className="text-lg mb-6 text-gray-700">هنا يمكنك العثور على تقارير مفصلة حول مختلف جوانب عملك.</p>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                <div className="report-card cursor-pointer hover:shadow-xl" onClick={() => showReportDetail('sales-report')}>
-                    <h3 className="text-xl font-semibold text-primary-dark mt-2 mb-2">تقرير المبيعات الشهري</h3>
-                    <p className="text-gray-700 mb-2">ملخص مفصل لإيرادات المبيعات والمنتجات الأكثر مبيعاً.</p>
-                </div>
-                <div className="report-card cursor-pointer hover:shadow-xl" onClick={() => showReportDetail('users-report')}>
-                    <h3 className="text-xl font-semibold text-primary-dark mt-2 mb-2">تقرير نشاط المستخدمين</h3>
-                    <p className="text-gray-700 mb-2">تتبع تسجيلات الدخول للمستخدمين والأنشطة الرئيسية.</p>
-                </div>
-                <div className="report-card cursor-pointer hover:shadow-xl" onClick={() => showReportDetail('financial-report')}>
-                    <h3 className="text-xl font-semibold text-primary-dark mt-2 mb-2">نظرة عامة مالية</h3>
-                    <p className="text-gray-700 mb-2">عرض شامل للدخل والمصروفات والأرباح.</p>
-                </div>
-            </div>
-            {reportDetail && (
-                <div className="mt-8 bg-white rounded-lg shadow-lg p-6 border border-card-border">
-                    <h2 className="text-2xl font-bold text-primary-dark mb-4">{reportDetail.title}</h2>
-                    <p className="text-lg text-gray-700">{reportDetail.content}</p>
-                </div>
-            )}
-        </main>
+        <Box sx={{ p: { xs: 2, sm: 3, md: 4 } }} dir="rtl">
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 4 }}>
+                <Box>
+                    <Typography variant="h4" fontWeight="bold" color="text.primary">
+                        مركز التقارير
+                    </Typography>
+                    <Typography color="text.secondary">
+                        أدِر تقاريرك المخصصة وقم بإنشاء رؤى جديدة لبياناتك.
+                    </Typography>
+                </Box>
+                <Button
+                    variant="contained"
+                    startIcon={<AddCircleOutlineIcon />}
+                    onClick={() => navigate('/dashboard/reports/new')}
+                    sx={{ py: 1.5, px: 3 }}
+                >
+                    إنشاء تقرير مخصص
+                </Button>
+            </Box>
+
+            <Paper variant="outlined" sx={{ mt: 3 }}>
+                <Typography variant="h6" sx={{ p: 2, fontWeight: 'bold' }}>
+                    تقاريري المحفوظة
+                </Typography>
+                <Divider />
+                {isLoading ? (
+                    <Box sx={{ display: 'flex', justifyContent: 'center', p: 6 }}>
+                        <CircularProgress />
+                    </Box>
+                ) : savedReports.length === 0 ? (
+                    <Box sx={{ p: 6, textAlign: 'center' }}>
+                        <AssessmentOutlinedIcon sx={{ fontSize: 60, mb: 2, color: 'text.secondary' }} />
+                        <Typography color="text.secondary">
+                            لا يوجد تقارير محفوظة. قم بإنشاء تقريرك الأول!
+                        </Typography>
+                    </Box>
+                ) : (
+                    <List disablePadding>
+                        {savedReports.map((report, index) => (
+                            <React.Fragment key={report.id}>
+                                {/* --- THIS IS THE CORRECTED STRUCTURE --- */}
+                                <ListItem disablePadding>
+                                    <ListItemButton
+                                        // onClick={() => navigate(`/dashboard/reports/view/${report.id}`)}
+                                    >
+                                        <ListItemIcon>
+                                            <ArticleOutlinedIcon />
+                                        </ListItemIcon>
+                                        <ListItemText
+                                            primary={report.reportName}
+                                            secondary={`تاريخ الإنشاء: ${report.createdAt.toDate().toLocaleDateString()}`}
+                                        />
+                                    </ListItemButton>
+                                </ListItem>
+                                {index < savedReports.length - 1 && <Divider />}
+                            </React.Fragment>
+                        ))}
+                    </List>
+                )}
+            </Paper>
+        </Box>
     );
 };
 

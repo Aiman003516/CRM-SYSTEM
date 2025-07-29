@@ -6,6 +6,7 @@ import { auth, db } from '../firebase';
 import type { Permissions } from '../components/RolesManagementContent';
 
 interface UserProfile {
+    role: string;
     roleId: string;
     firmId: string;
     nameAr: string;

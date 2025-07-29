@@ -1,0 +1,33 @@
+{
+  "toolbar": {
+    "columns": "الأعمدة",
+    "filters": "الفلاتر",
+    "density": "الكثافة",
+    "export": "تصدير",
+    "searchPlaceholder": "بحث...",
+    "deleteSelected": "حذف المحدد",
+    "selected": "تم تحديده"
+  },
+  "buttons": {
+    "add": "إضافة",
+    "saveChanges": "حفظ التغييرات",
+    "reset": "إعادة تعيين",
+    "showAll": "إظهار الكل",
+    "hideAll": "إخفاء الكل",
+    "applyFilters": "تطبيق الفلاتر",
+    "addRule": "إضافة شرط"
+  },
+  "density": {
+    "compact": "مضغوط",
+    "standard": "قياسي",
+    "comfortable": "مريح"
+  },
+  "exportMenu": {
+    "csv": "تصدير كـ CSV",
+    "excel": "تصدير كـ Excel",
+    "pdf": "تصدير كـ PDF"
+  },
+  "resources": {
+    "clients": "العملاء"
+  }
+}

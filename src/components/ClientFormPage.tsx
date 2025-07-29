@@ -1,38 +1,56 @@
 // src/components/ClientFormPage.tsx
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { collection, doc, getDoc, getDocs, addDoc, updateDoc, writeBatch, serverTimestamp, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, addDoc, updateDoc, serverTimestamp, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { logAction } from '../utils/logHelper';
+import { Formik, Form, Field, FieldArray } from 'formik';
+import * as Yup from 'yup';
 
-// Interfaces
-interface CrmUser { id: string; nameAr: string; nameEn: string; }
-interface Office { id: string; nameAr: string; nameEn: string; }
-interface Branch { name: string; }
+// --- MUI Imports ---
+import {
+    Box,
+    Button,
+    TextField,
+    Select,
+    MenuItem,
+    FormControl,
+    InputLabel,
+    Autocomplete,
+    Paper,
+    Typography,
+    Stack,
+    CircularProgress,
+    IconButton
+} from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import DeleteIcon from '@mui/icons-material/Delete';
+
+// --- Type Imports ---
+import type { CrmUser, Office } from '../types';
+
 interface Service {
     id: string;
     serviceCode: string;
     serviceName: string;
 }
 
-interface Client {
-    id: string; clientCode: string; nameAr: string; nameEn: string; city: string; address: string;
-    taxNumber: string; commercialRegNo: string; legalEntity: string; startDate: string; endDate: string;
-    terminationReason: string; fieldVisits: number; notes: string;
-    officeId: string;
-    contractType: string;
-    assignedEmployeeIds: string[]; 
-    serviceCodes: string[]; // Storing only the codes
-    branches: Branch[];
+interface ClientFormValues {
+    clientCode: string; nameAr: string; nameEn: string; city: string; address: string;
+    taxNumber: string; commercialRegNo: string; legalEntity: string;
+    startDate: string; endDate: string; contractType: string; terminationReason: string;
+    fieldVisits: number; notes: string; officeId: string;
+    assignedEmployeeIds: string[];
+    serviceCodes: string[];
+    branches: { name: string }[];
 }
 
-const initialFormData: Omit<Client, 'id'> = { 
-    clientCode: '', nameAr: '', nameEn: '', city: '', address: '', taxNumber: '', 
-    commercialRegNo: '', legalEntity: '', startDate: '', endDate: '', terminationReason: '', 
-    fieldVisits: 0, notes: '', officeId: '', contractType: '', 
-    assignedEmployeeIds: [], serviceCodes: [], branches: [] 
-};
+const ClientValidationSchema = Yup.object().shape({
+    nameAr: Yup.string().required('اسم العميل (عربي) مطلوب'),
+    clientCode: Yup.string().required('كود العميل مطلوب'),
+    officeId: Yup.string().required('المكتب المسؤول مطلوب'),
+});
 
 const legalEntityOptions = ["مؤسسة فردية", "شركة ذات مسؤولية محدودة", "شركة مساهمة"];
 const contractTypeOptions = ["سنوي", "شهري", "مقطوع"];
@@ -40,147 +58,169 @@ const contractTypeOptions = ["سنوي", "شهري", "مقطوع"];
 const ClientFormPage: React.FC = () => {
     const navigate = useNavigate();
     const { clientId } = useParams<{ clientId: string }>();
-    const { user, userProfile, hasPermission, firmId, authLoading } = useAuth();
-    const [formData, setFormData] = useState(initialFormData);
+    const { user, userProfile, firmId } = useAuth();
+
     const [users, setUsers] = useState<CrmUser[]>([]);
     const [offices, setOffices] = useState<Office[]>([]);
     const [availableServices, setAvailableServices] = useState<Service[]>([]);
-    
-    const [isLoading, setIsLoading] = useState(false);
+    const [initialValues, setInitialValues] = useState<ClientFormValues>({
+        clientCode: `CLI-${Date.now().toString().slice(-6)}`, nameAr: '', nameEn: '', city: '', address: '',
+        taxNumber: '', commercialRegNo: '', legalEntity: '', startDate: '', endDate: '',
+        terminationReason: '', fieldVisits: 0, notes: '', officeId: '', contractType: '',
+        assignedEmployeeIds: [], serviceCodes: [], branches: []
+    });
+    const [isLoading, setIsLoading] = useState(true);
     const isEditMode = Boolean(clientId);
-
-    const employeeDropdownRef = useRef<HTMLDivElement>(null);
-    const serviceDropdownRef = useRef<HTMLDivElement>(null);
-    const [isEmployeeDropdownOpen, setEmployeeDropdownOpen] = useState(false);
-    const [isServiceDropdownOpen, setServiceDropdownOpen] = useState(false);
 
     useEffect(() => {
         if (!firmId) return;
+        const fetchAllData = async () => {
+            setIsLoading(true);
+            try {
+                const usersQuery = query(collection(db, "users"), where("firmId", "==", firmId));
+                const officesQuery = query(collection(db, "offices"), where("firmId", "==", firmId));
+                const servicesQuery = query(collection(db, "services"), where("firmId", "==", firmId));
 
-        const fetchRelatedData = async () => {
-            const usersQuery = query(collection(db, "users"), where("firmId", "==", firmId));
-            const officesQuery = query(collection(db, "offices"), where("firmId", "==", firmId));
-            const servicesQuery = query(collection(db, "services"), where("firmId", "==", firmId));
-            
-            const [usersSnapshot, officesSnapshot, servicesSnapshot] = await Promise.all([ 
-                getDocs(usersQuery), 
-                getDocs(officesQuery),
-                getDocs(servicesQuery)
-            ]);
+                const [usersSnap, officesSnap, servicesSnap] = await Promise.all([
+                    getDocs(usersQuery), getDocs(officesQuery), getDocs(servicesQuery)
+                ]);
 
-            setUsers(usersSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as CrmUser)));
-            setOffices(officesSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Office)));
-            setAvailableServices(servicesSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Service)));
-        };
+                setUsers(usersSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as CrmUser)));
+                setOffices(officesSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Office)));
+                setAvailableServices(servicesSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Service)));
 
-        const fetchClientData = async () => {
-            if (isEditMode && clientId) {
-                const docRef = doc(db, "clients", clientId);
-                const docSnap = await getDoc(docRef);
-                if (docSnap.exists() && docSnap.data().firmId === firmId) {
-                    const clientData = docSnap.data() as Omit<Client, 'id'>;
-                    setFormData({ 
-                        ...initialFormData, 
-                        ...clientData,
-                        serviceCodes: clientData.serviceCodes || [],
-                        branches: clientData.branches || []
-                    });
-                } else {
-                    navigate('/dashboard/clients');
+                if (isEditMode && clientId) {
+                    const docRef = doc(db, "clients", clientId);
+                    const docSnap = await getDoc(docRef);
+                    if (docSnap.exists()) {
+                        const data = docSnap.data();
+                        setInitialValues({
+                            ...initialValues, ...data,
+                            assignedEmployeeIds: data.assignedEmployeeIds || [],
+                            serviceCodes: data.serviceCodes || [],
+                            branches: data.branches && data.branches.length > 0 ? data.branches : [],
+                        });
+                    }
                 }
-            } else {
-                setFormData({ ...initialFormData, clientCode: `CLI-${Date.now().toString().slice(-6)}` });
+            } catch (error) {
+                console.error("Error fetching data:", error);
+            } finally {
+                setIsLoading(false);
             }
         };
-
-        setIsLoading(true);
-        Promise.all([fetchRelatedData(), fetchClientData()]).finally(() => setIsLoading(false));
-
-    }, [firmId, clientId, isEditMode, navigate]);
-
-    useEffect(() => {
-        const handleClickAway = (e: MouseEvent) => {
-            if (employeeDropdownRef.current && !employeeDropdownRef.current.contains(e.target as Node)) setEmployeeDropdownOpen(false);
-            if (serviceDropdownRef.current && !serviceDropdownRef.current.contains(e.target as Node)) setServiceDropdownOpen(false);
-        };
-        document.addEventListener('mousedown', handleClickAway);
-        return () => document.removeEventListener('mousedown', handleClickAway);
-    }, []);
-
-    const handleFormSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!firmId || !user || !userProfile || !userProfile.nameAr) return;
-        setIsLoading(true);
+        fetchAllData();
+    }, [firmId, clientId, isEditMode]);
+    
+    const handleFormSubmit = async (values: ClientFormValues, { setSubmitting }: any) => {
+        if (!firmId || !user || !userProfile) return;
         try {
             if (isEditMode && clientId) {
-                await updateDoc(doc(db, "clients", clientId), { ...formData, lastModifiedAt: serverTimestamp(), lastModifiedBy: userProfile.nameAr });
+                await updateDoc(doc(db, "clients", clientId), { ...values, lastModifiedAt: serverTimestamp(), lastModifiedBy: userProfile.nameAr });
             } else {
-                await addDoc(collection(db, "clients"), { ...formData, firmId, createdAt: serverTimestamp(), createdBy: userProfile.nameAr, lastModifiedAt: serverTimestamp(), lastModifiedBy: userProfile.nameAr });
+                await addDoc(collection(db, "clients"), { ...values, firmId, createdAt: serverTimestamp(), createdBy: userProfile.nameAr, lastModifiedAt: serverTimestamp(), lastModifiedBy: userProfile.nameAr });
             }
-            await logAction(user.uid, userProfile.nameAr, firmId, isEditMode ? 'UPDATE' : 'CREATE', 'Client', formData.nameAr);
+            await logAction(user.uid, userProfile.nameAr, firmId, isEditMode ? 'UPDATE' : 'CREATE', 'Client', values.nameAr);
             navigate('/dashboard/clients');
         } catch (error) {
             console.error("Error saving client:", error);
         } finally {
-            setIsLoading(false);
+            setSubmitting(false);
         }
     };
     
-    const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }));
-    const handleEmployeeToggle = (userId: string) => setFormData(prev => ({ ...prev, assignedEmployeeIds: prev.assignedEmployeeIds.includes(userId) ? prev.assignedEmployeeIds.filter(id => id !== userId) : [...prev.assignedEmployeeIds, userId] }));
-    const handleServiceToggle = (serviceCode: string) => {
-        setFormData(prev => {
-            const currentServices = prev.serviceCodes || [];
-            const isSelected = currentServices.includes(serviceCode);
-            if (isSelected) {
-                return { ...prev, serviceCodes: currentServices.filter(code => code !== serviceCode) };
-            } else {
-                return { ...prev, serviceCodes: [...currentServices, serviceCode] };
-            }
-        });
-    };
-    const handleBranchChange = (index: number, value: string) => { const newBranches = [...(formData.branches || [])]; newBranches[index].name = value; setFormData(prev => ({ ...prev, branches: newBranches })); };
-    const addBranch = () => setFormData(prev => ({ ...prev, branches: [...(prev.branches || []), { name: '' }] }));
-    const removeBranch = (index: number) => setFormData(prev => ({ ...prev, branches: (formData.branches || []).filter((_, i) => i !== index) }));
-    
-    const selectedEmployeeNames = useMemo(() => 
-        users.filter(u => formData.assignedEmployeeIds.includes(u.id)).map(u => u.nameAr).join(', '),
-    [users, formData.assignedEmployeeIds]);
-
-    const selectedServiceNames = useMemo(() => {
-        if (!formData.serviceCodes || formData.serviceCodes.length === 0) return '';
-        return availableServices
-            .filter(s => formData.serviceCodes.includes(s.serviceCode))
-            .map(s => s.serviceName)
-            .join(', ');
-    }, [availableServices, formData.serviceCodes]);
-
-    if (authLoading || isLoading) return <div className="p-8 text-center text-lg">جاري التحميل...</div>;
-    if (!hasPermission('clients', 'write')) return <div className="p-8 text-center text-red-500">ليس لديك الصلاحية لإضافة أو تعديل العملاء.</div>;
+    if (isLoading) {
+        return <Box sx={{ display: 'flex', justifyContent: 'center', p: 8 }}><CircularProgress /></Box>;
+    }
 
     return (
-        <main className="flex-1">
-            <div className="bg-white p-8 rounded-lg shadow-lg" dir="rtl">
-                 <h2 className="text-2xl font-bold text-primary-dark mb-6">{isEditMode ? 'تعديل عميل' : 'إضافة عميل جديد'}</h2>
-                 <form onSubmit={handleFormSubmit} className="space-y-6">
-                    <fieldset className="border p-4 rounded-lg"><legend className="px-2 font-semibold">المعلومات الأساسية</legend><div className="grid grid-cols-1 md:grid-cols-3 gap-4"><input name="clientCode" placeholder="كود العميل" value={formData.clientCode} onChange={handleInputChange} className="p-2 border rounded" required /><input name="nameAr" placeholder="اسم العميل (عربي)" value={formData.nameAr} onChange={handleInputChange} className="p-2 border rounded" required /><input name="nameEn" placeholder="اسم العميل (انجليزي)" value={formData.nameEn} onChange={handleInputChange} className="p-2 border rounded" /><input name="city" placeholder="المدينة" value={formData.city} onChange={handleInputChange} className="p-2 border rounded" /><select name="officeId" value={formData.officeId} onChange={handleInputChange} className="p-2 border rounded bg-white" required><option value="">اختر المكتب المسؤول</option>{offices.map(office => <option key={office.id} value={office.id}>{office.nameAr}</option>)}</select><textarea name="address" placeholder="العنوان" value={formData.address} onChange={handleInputChange} className="p-2 border rounded md:col-span-3" rows={2}></textarea></div></fieldset>
-                    <fieldset className="border p-4 rounded-lg"><legend className="px-2 font-semibold">المعلومات القانونية</legend><div className="grid grid-cols-1 md:grid-cols-3 gap-4"><input name="taxNumber" placeholder="الرقم الضريبي" value={formData.taxNumber} onChange={handleInputChange} className="p-2 border rounded" /><input name="commercialRegNo" placeholder="رقم السجل التجاري" value={formData.commercialRegNo} onChange={handleInputChange} className="p-2 border rounded" /><select name="legalEntity" value={formData.legalEntity} onChange={handleInputChange} className="p-2 border rounded bg-white"><option value="">اختر الكيان القانوني</option>{legalEntityOptions.map(o => <option key={o} value={o}>{o}</option>)}</select></div></fieldset>
-                    <fieldset className="border p-4 rounded-lg"><legend className="px-2 font-semibold">معلومات التعامل</legend><div className="grid grid-cols-1 md:grid-cols-3 gap-4"><div><label className="text-sm">تاريخ بدء التعامل</label><input type="date" name="startDate" value={formData.startDate} onChange={handleInputChange} className="w-full p-2 border rounded" /></div><div><label className="text-sm">تاريخ نهاية التعامل</label><input type="date" name="endDate" value={formData.endDate} onChange={handleInputChange} className="w-full p-2 border rounded" /></div><select name="contractType" value={formData.contractType} onChange={handleInputChange} className="p-2 border rounded bg-white self-end"><option value="">اختر نوع التعاقد</option>{contractTypeOptions.map(o => <option key={o} value={o}>{o}</option>)}</select><input name="terminationReason" placeholder="سبب الإنهاء" value={formData.terminationReason} onChange={handleInputChange} className="p-2 border rounded md:col-span-3" /></div></fieldset>
-                    
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <fieldset className="border p-4 rounded-lg"><legend className="px-2 font-semibold">الموظفين المسؤولين</legend><div className="relative" ref={employeeDropdownRef}><button type="button" onClick={() => setEmployeeDropdownOpen(p => !p)} className="w-full p-2 border rounded bg-white text-right truncate">{selectedEmployeeNames || 'اختر الموظفين'}</button>{isEmployeeDropdownOpen && <div className="absolute top-full right-0 w-full bg-white border rounded shadow-lg z-10 max-h-48 overflow-y-auto">{users.map(user => <label key={user.id} className="flex items-center p-2 hover:bg-gray-100"><input type="checkbox" checked={formData.assignedEmployeeIds.includes(user.id)} onChange={() => handleEmployeeToggle(user.id)} className="ml-2"/>{user.nameAr}</label>)}</div>}</div></fieldset>
-                        <fieldset className="border p-4 rounded-lg"><legend className="px-2 font-semibold">الخدمات</legend><div className="relative" ref={serviceDropdownRef}><button type="button" onClick={() => setServiceDropdownOpen(p => !p)} className="w-full p-2 border rounded bg-white text-right truncate">{selectedServiceNames || 'اختر الخدمات'}</button>{isServiceDropdownOpen && <div className="absolute top-full right-0 w-full bg-white border rounded shadow-lg z-10 max-h-48 overflow-y-auto">{availableServices.map(service => <label key={service.id} className="flex items-center p-2 hover:bg-gray-100"><input type="checkbox" checked={(formData.serviceCodes || []).includes(service.serviceCode)} onChange={() => handleServiceToggle(service.serviceCode)} className="ml-2"/>{service.serviceName}</label>)}</div>}</div></fieldset>
-                    </div>
+        <Box sx={{ p: { xs: 2, sm: 3 } }} dir="rtl">
+            <Typography variant="h5" fontWeight="bold" gutterBottom>
+                {isEditMode ? 'تعديل بيانات العميل' : 'إضافة عميل جديد'}
+            </Typography>
+            <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, mt: 2 }}>
+                <Formik
+                    initialValues={initialValues}
+                    validationSchema={ClientValidationSchema}
+                    onSubmit={handleFormSubmit}
+                    enableReinitialize
+                >
+                    {({ values, errors, touched, handleChange, setFieldValue, isSubmitting }) => (
+                        <Form>
+                            <Stack spacing={2.5}>
+                                <Box>
+                                    <Typography variant="h6" gutterBottom>المعلومات الأساسية</Typography>
+                                    <Box sx={{ display: 'grid', gridTemplateColumns: { md: 'repeat(3, 1fr)' }, gap: 1.5 }}>
+                                        <TextField name="nameAr" label="اسم العميل (عربي)*" value={values.nameAr} onChange={handleChange} error={touched.nameAr && !!errors.nameAr} helperText={touched.nameAr && errors.nameAr} fullWidth size="small" />
+                                        <TextField name="nameEn" label="اسم العميل (انجليزي)" value={values.nameEn} onChange={handleChange} fullWidth size="small" />
+                                        <TextField name="clientCode" label="كود العميل*" value={values.clientCode} onChange={handleChange} error={touched.clientCode && !!errors.clientCode} helperText={touched.clientCode && errors.clientCode} fullWidth size="small" />
+                                        <TextField name="city" label="المدينة" value={values.city} onChange={handleChange} fullWidth size="small" />
+                                        <TextField name="address" label="العنوان" value={values.address} onChange={handleChange} fullWidth size="small" sx={{ gridColumn: { md: 'span 2' } }} />
+                                    </Box>
+                                </Box>
 
-                    <fieldset className="border p-4 rounded-lg"><legend className="px-2 font-semibold">الفروع</legend>{(formData.branches || []).map((branch, index) => (<div key={index} className="flex items-center gap-2 mb-2"><input value={branch.name} onChange={(e) => handleBranchChange(index, e.target.value)} placeholder={`اسم الفرع ${index + 1}`} className="w-full p-2 border rounded"/><button type="button" onClick={() => removeBranch(index)} className="p-2 text-red-500 font-bold">X</button></div>))}<button type="button" onClick={addBranch} className="text-sm text-primary-dark mt-2">+ إضافة فرع</button></fieldset>
-                    <fieldset className="border p-4 rounded-lg"><legend className="px-2 font-semibold">معلومات إضافية</legend><div className="grid grid-cols-1 md:grid-cols-2 gap-4"><div><label className="text-sm">عدد الزيارات الميدانية</label><input type="number" name="fieldVisits" value={formData.fieldVisits} onChange={(e) => setFormData(prev => ({...prev, fieldVisits: parseInt(e.target.value, 10) || 0}))} className="w-full p-2 border rounded" /></div><textarea name="notes" placeholder="ملاحظات" value={formData.notes} onChange={handleInputChange} className="md:col-span-2 p-2 border rounded" rows={3}></textarea></div></fieldset>
-                    <div className="flex justify-end space-x-4 space-x-reverse mt-8">
-                        <button type="button" onClick={() => navigate('/dashboard/clients')} className="m-1 px-6 py-2 border rounded-lg">إلغاء</button>
-                        <button type="submit" className="m-1 px-6 py-2 bg-primary-dark text-white rounded-lg" disabled={isLoading}>{isLoading ? 'جاري الحفظ...' : 'حفظ'}</button>
-                    </div>
-                 </form>
-            </div>
-        </main>
+                                <Box>
+                                    <Typography variant="h6" gutterBottom>المعلومات القانونية</Typography>
+                                    <Box sx={{ display: 'grid', gridTemplateColumns: { md: 'repeat(3, 1fr)' }, gap: 1.5 }}>
+                                        <TextField name="taxNumber" label="الرقم الضريبي" value={values.taxNumber} onChange={handleChange} fullWidth size="small" />
+                                        <TextField name="commercialRegNo" label="رقم السجل التجاري" value={values.commercialRegNo} onChange={handleChange} fullWidth size="small" />
+                                        <FormControl fullWidth size="small"><InputLabel>الكيان القانوني</InputLabel><Select name="legalEntity" label="الكيان القانوني" value={values.legalEntity} onChange={handleChange}>{legalEntityOptions.map(o => <MenuItem key={o} value={o}>{o}</MenuItem>)}</Select></FormControl>
+                                    </Box>
+                                </Box>
+
+                                <Box>
+                                    <Typography variant="h6" gutterBottom>معلومات التعامل</Typography>
+                                    <Box sx={{ display: 'grid', gridTemplateColumns: { md: 'repeat(2, 1fr)' }, gap: 1.5 }}>
+                                        <TextField name="startDate" label="تاريخ بدء التعامل" type="date" value={values.startDate} onChange={handleChange} fullWidth size="small" InputLabelProps={{ shrink: true }} />
+                                        <TextField name="endDate" label="تاريخ نهاية التعامل" type="date" value={values.endDate} onChange={handleChange} fullWidth size="small" InputLabelProps={{ shrink: true }} />
+                                        <FormControl fullWidth size="small"><InputLabel>نوع التعاقد</InputLabel><Select name="contractType" label="نوع التعاقد" value={values.contractType} onChange={handleChange}>{contractTypeOptions.map(o => <MenuItem key={o} value={o}>{o}</MenuItem>)}</Select></FormControl>
+                                        <TextField name="terminationReason" label="سبب الإنهاء" value={values.terminationReason} onChange={handleChange} fullWidth size="small" />
+                                    </Box>
+                                </Box>
+
+                                <Box>
+                                     <Typography variant="h6" gutterBottom>الإسناد والخدمات</Typography>
+                                     <Box sx={{ display: 'grid', gridTemplateColumns: { md: 'repeat(2, 1fr)' }, gap: 1.5 }}>
+                                        <FormControl fullWidth size="small" error={touched.officeId && !!errors.officeId}><InputLabel>المكتب المسؤول*</InputLabel><Select name="officeId" label="المكتب المسؤول*" value={values.officeId} onChange={handleChange}>{offices.map(office => <MenuItem key={office.id} value={office.id}>{office.nameAr}</MenuItem>)}</Select></FormControl>
+                                        <Autocomplete multiple disableCloseOnSelect options={users} getOptionLabel={(option) => option.nameAr} value={users.filter(u => values.assignedEmployeeIds.includes(u.id))} onChange={(_, newValue) => setFieldValue('assignedEmployeeIds', newValue.map(v => v.id))} renderInput={(params) => <TextField {...params} label="الموظفين المسؤولين" size="small" />} />
+                                        <Autocomplete sx={{ gridColumn: { md: 'span 2' } }} multiple disableCloseOnSelect options={availableServices} getOptionLabel={(option) => option.serviceName} value={availableServices.filter(s => values.serviceCodes.includes(s.serviceCode))} onChange={(_, newValue) => setFieldValue('serviceCodes', newValue.map(v => v.serviceCode))} renderInput={(params) => <TextField {...params} label="الخدمات" size="small" />} />
+                                     </Box>
+                                </Box>
+
+                                <Box>
+                                    <Typography variant="h6" gutterBottom>الفروع</Typography>
+                                    <FieldArray name="branches">
+                                        {({ push, remove }) => (<Stack spacing={1}>
+                                            {values.branches && values.branches.length > 0 && values.branches.map((_, index) => (
+                                                <Stack direction="row" spacing={1} key={index}>
+                                                    <Field as={TextField} name={`branches.${index}.name`} label={`اسم الفرع ${index + 1}`} fullWidth size="small" />
+                                                    <IconButton onClick={() => remove(index)}><DeleteIcon /></IconButton>
+                                                </Stack>
+                                            ))}
+                                            <Button startIcon={<AddIcon />} onClick={() => push({ name: '' })} sx={{ alignSelf: 'flex-start' }}>إضافة فرع</Button>
+                                        </Stack>)}
+                                    </FieldArray>
+                                </Box>
+
+                                <Box>
+                                     <Typography variant="h6" gutterBottom>معلومات إضافية</Typography>
+                                     <Box sx={{ display: 'grid', gridTemplateColumns: { md: 'repeat(1, 1fr)' }, gap: 1.5 }}>
+                                        <TextField name="fieldVisits" label="عدد الزيارات الميدانية" type="number" value={values.fieldVisits} onChange={handleChange} fullWidth size="small" />
+                                        <TextField name="notes" label="ملاحظات" value={values.notes} onChange={handleChange} fullWidth multiline rows={3} size="small" />
+                                    </Box>
+                                </Box>
+                                
+                                <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 2, pt: 2 }}>
+                                    <Button variant="outlined" color="inherit" onClick={() => navigate('/dashboard/clients')}>إلغاء</Button>
+                                    <Button type="submit" variant="contained" disabled={isSubmitting}>
+                                        {isSubmitting ? <CircularProgress size={24} /> : (isEditMode ? 'حفظ التغييرات' : 'إضافة العميل')}
+                                    </Button>
+                                </Box>
+                            </Stack>
+                        </Form>
+                    )}
+                </Formik>
+            </Paper>
+        </Box>
     );
 };
 

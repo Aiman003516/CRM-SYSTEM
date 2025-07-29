@@ -1,7 +1,6 @@
 // src/components/BulkAddUsersPage.tsx
 import React, { useState, useMemo } from 'react';
 import Papa from 'papaparse';
-import { useAuth } from '../context/AuthContext';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 
 interface ParsedUser {

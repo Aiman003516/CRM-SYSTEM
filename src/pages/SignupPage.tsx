@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
-import { doc, setDoc, writeBatch, serverTimestamp, collection } from 'firebase/firestore';
+import { doc, writeBatch, serverTimestamp, collection } from 'firebase/firestore';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 const SignupPage: React.FC = () => {
