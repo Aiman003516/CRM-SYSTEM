@@ -42,7 +42,7 @@ const fetchOffices = async (firmId: string): Promise<Office[]> => {
 const ClientsDataContent: React.FC = () => {
     const navigate = useNavigate();
     const { user, userProfile, firmId, hasPermission } = useAuth();
-    useLayout(); // This is still used for the details panel
+    useLayout();
     const queryClient = useQueryClient();
 
     const [selectedClientIds, setSelectedClientIds] = useState<string[]>([]);
@@ -53,6 +53,7 @@ const ClientsDataContent: React.FC = () => {
     const [visibleColumnKeys, setVisibleColumnKeys] = useState<string[] | null>(null);
 
     const canWrite = hasPermission('clients', 'write');
+    const panelHeight = 145; // Define panel height for consistency
 
     useEffect(() => {
         if (user) {
@@ -202,54 +203,61 @@ const ClientsDataContent: React.FC = () => {
     }
 
     return (
-        <Box sx={{ p: { xs: 1, sm: 2 }, position: 'relative', height: '100%' }}>
-            <ResourceDataTable
-                resourceName="العملاء"
-                resourceSubtitle="قائمة بجميع العملاء المسجلين في النظام"
-                allColumns={allClientColumns}
-                visibleColumnKeys={visibleColumnKeys}
-                onVisibleColumnKeysChange={setVisibleColumnKeys}
-                onSaveColumnPreferences={handleSaveColumnPreferences}
-                data={filteredClients}
-                isLoading={isLoading}
-                error={error as Error | null}
-                selectedIds={selectedClientIds}
-                onSelectionChange={setSelectedClientIds}
-                onRowClick={handleRowClick}
-                onRowDoubleClick={handleRowDoubleClick}
-                onAdd={() => navigate('/dashboard/clients/add')}
-                onDelete={handleDeleteSelected}
-                onExport={() => handleExport()}
-                canWrite={canWrite}
-                filterFieldOptions={clientFieldOptions}
-                onApplyFilters={setAppliedFilters}
-                tableDensity={density}
-                onDensityChange={setDensity}
-                searchTerm={searchTerm}
-                onSearchTermChange={setSearchTerm}
-            />
+        <Box sx={{ p: { xs: 1, sm: 2 }, height: '100%', display: 'flex', flexDirection: 'column' }}>
+            {/* --- CHANGE START --- */}
+            {/* The table container now uses calc() for its height for better control. */}
+            <Box sx={{ 
+                height: selectedClientForDetails ? `calc(100% - ${panelHeight}px)` : '100%',
+                transition: 'height 0.3s ease-in-out',
+                overflow: 'hidden'
+            }}>
+            {/* --- CHANGE END --- */}
+                <ResourceDataTable
+                    resourceName="العملاء"
+                    resourceSubtitle="قائمة بجميع العملاء المسجلين في النظام"
+                    allColumns={allClientColumns}
+                    visibleColumnKeys={visibleColumnKeys}
+                    onVisibleColumnKeysChange={setVisibleColumnKeys}
+                    onSaveColumnPreferences={handleSaveColumnPreferences}
+                    data={filteredClients}
+                    isLoading={isLoading}
+                    error={error as Error | null}
+                    selectedIds={selectedClientIds}
+                    onSelectionChange={setSelectedClientIds}
+                    onRowClick={handleRowClick}
+                    onRowDoubleClick={handleRowDoubleClick}
+                    onAdd={() => navigate('/dashboard/clients/add')}
+                    onDelete={handleDeleteSelected}
+                    onExport={() => handleExport()}
+                    canWrite={canWrite}
+                    filterFieldOptions={clientFieldOptions}
+                    onApplyFilters={setAppliedFilters}
+                    tableDensity={density}
+                    onDensityChange={setDensity}
+                    searchTerm={searchTerm}
+                    onSearchTermChange={setSearchTerm}
+                />
+            </Box>
 
-            <Paper 
-                square
-                elevation={3}
-                sx={{
-                    position: 'absolute',
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    zIndex: 10,
-                    p: 2,
-                    borderTop: 1,
-                    borderColor: 'divider',
-                    transition: 'transform 0.3s ease-in-out, opacity 0.3s ease-in-out',
-                    transform: selectedClientForDetails ? 'translateY(0)' : 'translateY(100%)',
-                    opacity: selectedClientForDetails ? 1 : 0,
-                    visibility: selectedClientForDetails ? 'visible' : 'hidden',
-                }}
-            >
-                {selectedClientForDetails && (
-                     <Box>
-                        <Button onClick={() => setSelectedClientIds([])} sx={{ position: 'absolute', top: 8, right: 8, minWidth: 'auto', p: 0.5 }}>
+            {selectedClientForDetails && (
+                <Paper 
+                    square
+                    elevation={3}
+                    sx={{
+                        // --- CHANGE START ---
+                        // Giving the panel a fixed height that matches the calc() function above.
+                        height: `${panelHeight}px`,
+                        flexShrink: 0,
+                        // --- CHANGE END ---
+                        p: 2,
+                        borderTop: 1,
+                        borderColor: 'divider',
+                        backgroundColor: 'background.paper',
+                        overflow: 'auto'
+                    }}
+                >
+                    <Box sx={{ position: 'relative' }}>
+                        <Button onClick={() => setSelectedClientIds([])} sx={{ position: 'absolute', top: -8, right: -8, minWidth: 'auto', p: 0.5 }}>
                             <CloseIcon />
                         </Button>
                         <Typography variant="h6" fontWeight="bold" color="text.primary" mb={2} borderBottom={1} borderColor="divider" pb={1}>
@@ -262,8 +270,8 @@ const ClientsDataContent: React.FC = () => {
                             <Box><Typography component="span" fontWeight="bold" color="text.secondary">آخر تعديل:</Typography> {selectedClientForDetails.lastModifiedAt?.toDate().toLocaleString() || '---'}</Box>
                         </Box>
                     </Box>
-                )}
-            </Paper>
+                </Paper>
+            )}
         </Box>
     );
 };

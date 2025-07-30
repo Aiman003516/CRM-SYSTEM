@@ -24,6 +24,12 @@ export type Office = Auditable & {
     firmId: string;
     nameAr: string;
     nameEn: string;
+    addressAr?: string;
+    addressEn?: string;
+    email?: string;
+    contactNumbers?: string[];
+    logoUrl?: string;
+    logoPath?: string;
 };
 
 export type CrmUser = Auditable & {

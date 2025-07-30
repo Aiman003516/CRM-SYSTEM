@@ -1,299 +1,339 @@
 // src/components/UsersDataContent.tsx
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { collection, getDocs, doc, writeBatch, updateDoc, query, where, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { collection, getDocs, query, where, writeBatch, doc, setDoc, getDoc, updateDoc, serverTimestamp, addDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { logAction } from '../utils/logHelper';
-import { useLayout } from '../context/LayoutContext';
+
+import { ResourceDataTable } from './ResourceDataTable';
+import type { CrmUser, FilterRule, FieldOption } from '../types';
+import type { ColumnDefinition } from './ResourceDataTable';
 import type { Role } from './RolesManagementContent';
+import type { TableDensity } from './DensityMenu';
 
-interface CrmUser {
-    id: string;
-    nameAr: string;
-    nameEn: string;
-    startDate?: string;
-    endDate?: string;
-    reasonForLeaving?: string;
-    status: 'Active' | 'Inactive' | 'Pending';
-    roleId: string;
-    firmId: string;
-    createdBy?: string;
-    createdAt?: Timestamp;
-    lastModifiedBy?: string;
-    lastModifiedAt?: Timestamp;
-}
+import { 
+    Box, Button, Typography, CircularProgress, Paper, Chip, Stack,
+    Dialog, DialogTitle, DialogContent, DialogActions, TextField, Select, MenuItem, FormControl, InputLabel
+} from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
+import AddIcon from '@mui/icons-material/Add';
 
-const getStatusChipClass = (status: CrmUser['status']) => {
+// Helper function to get styling for status chips
+const getStatusChipProps = (status: CrmUser['status']) => {
     switch (status) {
-        case 'Active': return 'bg-green-100 text-green-800';
-        case 'Inactive': return 'bg-red-100 text-red-800';
-        case 'Pending': return 'bg-yellow-100 text-yellow-800';
-        default: return 'bg-gray-100 text-gray-800';
+        case 'Active': return { label: 'فعال', color: 'success' as const };
+        case 'Inactive': return { label: 'غير فعال', color: 'error' as const };
+        case 'Pending': return { label: 'قيد التفعيل', color: 'warning' as const };
+        default: return { label: status, color: 'default' as const };
     }
 };
 
-const translateStatus = (status: CrmUser['status']) => {
-    switch (status) {
-        case 'Active': return 'فعال';
-        case 'Inactive': return 'غير فعال';
-        case 'Pending': return 'قيد التفعيل';
-        default: return status;
-    }
+// --- React Query Fetching Functions ---
+const fetchUsers = async (firmId: string, filters: FilterRule[]): Promise<CrmUser[]> => {
+    if (!firmId) throw new Error("Firm ID is required.");
+    const constraints = [where("firmId", "==", firmId)];
+    filters.forEach(f => {
+        if (f.field && f.operator && f.value) constraints.push(where(f.field, f.operator, f.value));
+    });
+    const usersQuery = query(collection(db, "users"), ...constraints);
+    const snapshot = await getDocs(usersQuery);
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as CrmUser));
+};
+
+const fetchRoles = async (firmId: string): Promise<Role[]> => {
+    if (!firmId) return [];
+    const rolesQuery = query(collection(db, "roles"), where("firmId", "==", firmId));
+    const snapshot = await getDocs(rolesQuery);
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Role));
 };
 
 const UsersDataContent: React.FC = () => {
     const navigate = useNavigate();
-    const { user, userProfile, hasPermission, firmId, authLoading } = useAuth();
-    const { isSidebarOpen } = useLayout();
-    const [users, setUsers] = useState<CrmUser[]>([]);
-    const [roles, setRoles] = useState<Role[]>([]);
-    const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+    const { user, userProfile, firmId, hasPermission } = useAuth();
+    const queryClient = useQueryClient();
+
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [selectedUserForDetails, setSelectedUserForDetails] = useState<CrmUser | null>(null);
+    const [searchTerm, setSearchTerm] = useState('');
+    const [appliedFilters, setAppliedFilters] = useState<FilterRule[]>([]);
+    const [density, setDensity] = useState<TableDensity>('compact');
+    const [visibleColumnKeys, setVisibleColumnKeys] = useState<string[] | null>(null);
+
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingUser, setEditingUser] = useState<CrmUser | null>(null);
-    const [formData, setFormData] = useState<Omit<CrmUser, 'id' | 'firmId' | 'createdBy' | 'createdAt' | 'lastModifiedBy' | 'lastModifiedAt'>>({
-        nameAr: '', nameEn: '', startDate: '', endDate: '', reasonForLeaving: '', 
-        status: 'Pending', roleId: ''
+    // --- CHANGE START: Add email and password to formData state ---
+    const [formData, setFormData] = useState({
+        nameAr: '', nameEn: '', email: '', password: '', startDate: '', endDate: '', reasonForLeaving: '', 
+        status: 'Pending' as CrmUser['status'], roleId: '', jobTitle: ''
+    });
+    // --- CHANGE END ---
+
+    const canWrite = hasPermission('users', 'write');
+    const panelHeight = 145;
+
+    useEffect(() => {
+        if (user) {
+            const prefDocRef = doc(db, 'users', user.uid, 'preferences', 'usersTable');
+            getDoc(prefDocRef).then(docSnap => {
+                if (docSnap.exists() && docSnap.data().visibleColumns) {
+                    setVisibleColumnKeys(docSnap.data().visibleColumns);
+                } else {
+                    setVisibleColumnKeys(['nameAr', 'status', 'roleName', 'startDate', 'jobTitle']);
+                }
+            });
+        }
+    }, [user]);
+
+    const { data: users, isLoading, error } = useQuery({
+        queryKey: ['users', firmId, appliedFilters],
+        queryFn: () => fetchUsers(firmId!, appliedFilters),
+        enabled: !!firmId,
     });
 
-    const [isOptionsOpen, setIsOptionsOpen] = useState(false);
-    const optionsRef = useRef<HTMLDivElement>(null);
-    const canWrite = hasPermission('users', 'write');
-
-    useEffect(() => {
-        if (!firmId) return;
-        const fetchData = async () => {
-            const usersQuery = query(collection(db, "users"), where("firmId", "==", firmId));
-            const rolesQuery = query(collection(db, "roles"), where("firmId", "==", firmId));
-            const [usersSnapshot, rolesSnapshot] = await Promise.all([getDocs(usersQuery), getDocs(rolesQuery)]);
-            setUsers(usersSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as CrmUser)));
-            setRoles(rolesSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Role)));
-        };
-        fetchData();
-    }, [firmId]);
-
-    useEffect(() => {
-        const handleClickAway = (e: MouseEvent) => {
-            if (optionsRef.current && !optionsRef.current.contains(e.target as Node)) setIsOptionsOpen(false);
-        };
-        document.addEventListener('mousedown', handleClickAway);
-        return () => document.removeEventListener('mousedown', handleClickAway);
-    }, []);
-
-    const selectedUser = useMemo(() => {
-        if (selectedUserIds.length !== 1) return null;
-        return users.find(u => u.id === selectedUserIds[0]) || null;
-    }, [selectedUserIds, users]);
+    const { data: roles } = useQuery({
+        queryKey: ['roles', firmId],
+        queryFn: () => fetchRoles(firmId!),
+        enabled: !!firmId,
+    });
     
+    useEffect(() => {
+        if (selectedIds.length === 1) {
+            const selectedUser = users?.find(u => u.id === selectedIds[0]);
+            setSelectedUserForDetails(selectedUser || null);
+        } else {
+            setSelectedUserForDetails(null);
+        }
+    }, [selectedIds, users]);
+
+    const rolesMap = useMemo(() => {
+        if (!roles) return new Map<string, string>();
+        return new Map(roles.map(r => [r.id, r.name]));
+    }, [roles]);
+
     const openAddNewModal = () => {
         setEditingUser(null);
-        setFormData({ nameAr: '', nameEn: '', startDate: new Date().toISOString().split('T')[0], endDate: '', reasonForLeaving: '', status: 'Pending', roleId: '' });
+        setFormData({
+            nameAr: '', nameEn: '', email: '', password: '', status: 'Pending', roleId: '',
+            startDate: new Date().toISOString().split('T')[0],
+            endDate: '', reasonForLeaving: '', jobTitle: ''
+        });
         setIsFormOpen(true);
     };
 
-    const openEditModal = () => {
-        if (selectedUserIds.length !== 1) return;
-        const userToEdit = users.find(u => u.id === selectedUserIds[0]);
-        if (userToEdit) {
-            setEditingUser(userToEdit);
-            const { id, firmId, createdBy, createdAt, lastModifiedBy, lastModifiedAt, ...editableData } = userToEdit;
-            setFormData(editableData);
-            setIsFormOpen(true);
-            setIsOptionsOpen(false);
-        }
-    };
-
-    const handleDoubleClickEdit = (userId: string) => {
-        if (!canWrite) return;
-        const userToEdit = users.find(u => u.id === userId);
-        if(userToEdit){
-            setSelectedUserIds([userId]);
-            openEditModal();
-        }
-    };
-
-    const handleDeleteSelected = async () => {
-        if (!firmId || !user || !userProfile) return;
-        if (window.confirm(`Are you sure you want to delete ${selectedUserIds.length} user(s)? This action cannot be undone.`)) {
-            const batch = writeBatch(db);
-            selectedUserIds.forEach(id => batch.delete(doc(db, "users", id)));
-            await batch.commit();
-            await logAction(user.uid, userProfile.nameAr, firmId, 'DELETE', 'User', `${selectedUserIds.length} user(s)`);
-            setUsers(users.filter(u => !selectedUserIds.includes(u.id)));
-            setSelectedUserIds([]);
-        }
+    const openEditModal = (userToEdit: CrmUser) => {
+        setEditingUser(userToEdit);
+        setFormData({
+            nameAr: userToEdit.nameAr || '',
+            nameEn: userToEdit.nameEn || '',
+            email: (userToEdit as any).email || '', // Add email
+            password: '', // Password is not edited here
+            status: userToEdit.status,
+            roleId: userToEdit.roleId,
+            startDate: userToEdit.startDate || '',
+            endDate: userToEdit.endDate || '',
+            reasonForLeaving: userToEdit.reasonForLeaving || '',
+            jobTitle: userToEdit.jobTitle || ''
+        });
+        setIsFormOpen(true);
     };
 
     const handleFormSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!firmId || !user || !userProfile || !userProfile.nameAr) {
-            alert("Error: User information is not available. Please refresh and try again.");
-            return;
-        }
+        if (!firmId || !user || !userProfile) return;
         
+        // --- CHANGE START: Remove password from the data to be saved to Firestore ---
+        const { password, ...dataToSaveToFirestore } = formData;
+        // --- CHANGE END ---
+
         try {
             if (editingUser) {
-                const dataToSave = { 
-                    ...formData, 
-                    lastModifiedAt: serverTimestamp(),
-                    lastModifiedBy: userProfile.nameAr
-                };
+                const dataToSave = { ...dataToSaveToFirestore, lastModifiedAt: serverTimestamp(), lastModifiedBy: userProfile.nameAr };
                 await updateDoc(doc(db, "users", editingUser.id), dataToSave);
-                
-                const updatedUserForState = {
-                    ...editingUser,
-                    ...formData,
-                    lastModifiedAt: Timestamp.now(),
-                    lastModifiedBy: userProfile.nameAr
-                };
-                setUsers(users.map(u => u.id === editingUser.id ? updatedUserForState : u));
-                 await logAction( user.uid, userProfile.nameAr, firmId, 'UPDATE', 'User', formData.nameAr );
+                await logAction(user.uid, userProfile.nameAr, firmId, 'UPDATE', 'User', formData.nameAr);
             } else {
-                 alert("Single user creation must be done via the 'Bulk Add' page to create a login account.");
-                 return;
+                // NOTE: This creates the user profile in Firestore, but the actual login must be created
+                // via Firebase Authentication, which is what the "Bulk Add" feature does.
+                const dataToSave = { ...dataToSaveToFirestore, firmId, createdAt: serverTimestamp(), createdBy: userProfile.nameAr };
+                await addDoc(collection(db, "users"), dataToSave);
+                await logAction(user.uid, userProfile.nameAr, firmId, 'CREATE', 'User', formData.nameAr);
             }
+            await queryClient.invalidateQueries({ queryKey: ['users', firmId] });
             setIsFormOpen(false);
         } catch (err) {
-            console.error(err);
+            console.error("Error saving user data:", err);
         }
     };
 
-    const handleRowClick = (id: string) => {
-        setSelectedUserIds([id]);
-    };
+    const allUserColumns: ColumnDefinition<CrmUser>[] = useMemo(() => [
+        { key: 'nameAr', label: 'الاسم (عربي)' },
+        { key: 'nameEn', label: 'الاسم (انجليزي)' },
+        { key: 'email', label: 'البريد الإلكتروني' },
+        { 
+            key: 'status', 
+            label: 'الحالة',
+            render: (user) => <Chip size="small" {...getStatusChipProps(user.status)} />
+        },
+        { 
+            key: 'roleName', 
+            label: 'الدور',
+            render: (user) => <span>{rolesMap.get(user.roleId) || 'N/A'}</span>
+        },
+        { key: 'jobTitle', label: 'المسمى الوظيفي' },
+        { key: 'startDate', label: 'تاريخ البدء' },
+    ], [rolesMap]);
     
-    const handleCheckboxClick = (id: string) => {
-        setSelectedUserIds(prev => 
-            prev.includes(id) 
-            ? prev.filter(pId => pId !== id)
-            : [...prev, id]
-        );
-    };
-    
-    const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => setSelectedUserIds(e.target.checked ? users.map(c => c.id) : []);
-    const isAllSelected = users.length > 0 && selectedUserIds.length === users.length;
+    const userFieldOptions: FieldOption[] = useMemo(() => [
+        { value: 'nameAr', label: 'الاسم', type: 'string' },
+        { value: 'email', label: 'البريد الإلكتروني', type: 'string' },
+        { value: 'status', label: 'الحالة', type: 'string' },
+        { value: 'jobTitle', label: 'المسمى الوظيفي', type: 'string' },
+    ], []);
 
-    if (authLoading) return <div className="p-8 text-center">Loading...</div>;
-    if (!hasPermission('users', 'read')) return <div className="p-8 text-center text-red-500">ليس لديك الصلاحية لعرض هذه الصفحة.</div>;
+    const filteredUsers = useMemo(() => {
+        if (!users) return [];
+        if (!searchTerm) return users;
+        const lowercasedFilter = searchTerm.toLowerCase();
+        return users.filter(user => 
+            (user.nameAr && user.nameAr.toLowerCase().includes(lowercasedFilter)) ||
+            (user.nameEn && user.nameEn.toLowerCase().includes(lowercasedFilter)) ||
+            ((user as any).email && (user as any).email.toLowerCase().includes(lowercasedFilter))
+        );
+    }, [users, searchTerm]);
+
+    const handleRowClick = (user: CrmUser) => {
+        setSelectedIds(prev => (prev.length === 1 && prev[0] === user.id) ? [] : [user.id]);
+    };
+
+    const handleRowDoubleClick = (user: CrmUser) => {
+        if (canWrite) openEditModal(user);
+    };
+
+    const handleDeleteSelected = async () => {
+        if (!canWrite || !firmId || !user || !userProfile || selectedIds.length === 0) return;
+        if (window.confirm(`Are you sure you want to delete ${selectedIds.length} user(s)?`)) {
+            const batch = writeBatch(db);
+            selectedIds.forEach(id => batch.delete(doc(db, "users", id)));
+            await batch.commit();
+            await logAction(user.uid, userProfile.nameAr, firmId, 'DELETE', 'User', `${selectedIds.length} user(s)`);
+            setSelectedIds([]);
+            await queryClient.invalidateQueries({ queryKey: ['users', firmId] });
+        }
+    };
+
+    const handleSaveColumnPreferences = async () => {
+        if (user && visibleColumnKeys) {
+            await setDoc(doc(db, 'users', user.uid, 'preferences', 'usersTable'), { visibleColumns: visibleColumnKeys });
+        }
+    };
+    
+    if (!visibleColumnKeys) {
+        return <Box sx={{ display: 'flex', justifyContent: 'center', p: 8 }}><CircularProgress /></Box>;
+    }
 
     return (
-        <div className="h-full">
-            <div className="bg-white rounded-lg shadow-lg p-6 border border-card-border mb-40">
-                <div className="flex justify-between items-center mb-4 min-h-[40px]">
-                    <div className="flex items-center">
-                        <h2 className="text-xl font-semibold text-primary-dark">المستخدمين</h2>
-                        {selectedUserIds.length > 0 && (
-                            <div className="relative mr-4" ref={optionsRef}>
-                                <button onClick={() => setIsOptionsOpen(p => !p)} className="bg-gray-200 py-2 px-4 rounded-lg flex items-center space-x-2 space-x-reverse font-bold text-primary-dark">
-                                    <span>{`(${selectedUserIds.length}) خيارات`}</span>
-                                </button>
-                                {isOptionsOpen && (
-                                    <div className="absolute top-full right-0 mt-2 w-48 bg-white rounded-md shadow-lg z-20 border">
-                                        <button onClick={openEditModal} disabled={selectedUserIds.length !== 1 || !canWrite} className="w-full text-right block px-4 py-2 text-sm hover:bg-gray-100 disabled:opacity-50">تعديل</button>
-                                        <button onClick={handleDeleteSelected} disabled={!canWrite} className="w-full text-right block px-4 py-2 text-sm text-red-600 hover:bg-gray-100 disabled:opacity-50">حذف</button>
-                                    </div>
-                                )}
-                            </div>
-                        )}
-                    </div>
-                     {/* --- THIS IS THE UPDATED PART --- */}
-                    <div className="flex items-center gap-x-2">
-                        <button onClick={() => navigate('/dashboard/users/bulk-add')} disabled={!canWrite} className="bg-primary-medium text-white py-2 px-4 rounded-lg flex items-center space-x-2 space-x-reverse font-bold disabled:bg-gray-400">
-                            <span>إضافة دفعة واحدة</span>
-                        </button>
-                         <button onClick={openAddNewModal} disabled={!canWrite} className="bg-primary-dark text-white py-2 px-4 rounded-lg flex items-center space-x-2 space-x-reverse font-bold disabled:bg-gray-400">
-                            <span>إضافة مستخدم</span>
-                        </button>
-                    </div>
-                </div>
-                <div className="overflow-x-auto">
-                    <table className="min-w-full bg-white">
-                        <thead className="bg-gray-100">
-                            <tr>
-                                <th className="py-3 px-4 w-16 text-center"><input type="checkbox" checked={isAllSelected} onChange={handleSelectAll} disabled={!canWrite} /></th>
-                                <th className="text-right py-3 px-4">الاسم</th>
-                                <th className="text-right py-3 px-4">تاريخ البدء</th>
-                                <th className="text-right py-3 px-4">حالة المستخدم</th>
-                                <th className="text-right py-3 px-4">الدور</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {users.map((crmUser) => (
-                                <tr key={crmUser.id} 
-                                    className={`border-b cursor-pointer ${selectedUserIds.includes(crmUser.id) ? 'bg-primary-light' : 'hover:bg-gray-50'}`}
-                                    onClick={() => handleRowClick(crmUser.id)}
-                                    onDoubleClick={() => handleDoubleClickEdit(crmUser.id)}
-                                >
-                                    <td className="py-3 px-4 w-16 text-center" onClick={(e) => { e.stopPropagation(); handleCheckboxClick(crmUser.id); }}>
-                                        <input type="checkbox" checked={selectedUserIds.includes(crmUser.id)} readOnly disabled={!canWrite} />
-                                    </td>
-                                    <td className="py-3 px-4">{crmUser.nameAr} / {crmUser.nameEn}</td>
-                                    <td className="py-3 px-4">{crmUser.startDate?.split('T')[0] || 'N/A'}</td>
-                                    <td className="py-3 px-4">
-                                        <span className={`px-2 py-1 text-xs font-semibold rounded-full ${getStatusChipClass(crmUser.status)}`}>
-                                            {translateStatus(crmUser.status)}
-                                        </span>
-                                    </td>
-                                    <td className="py-3 px-4">{roles.find(r => r.id === crmUser.roleId)?.name || 'N/A'}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+        <Box sx={{ p: { xs: 1, sm: 2 }, height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <Box sx={{ height: selectedUserForDetails ? `calc(100% - ${panelHeight}px)` : '100%', transition: 'height 0.3s ease-in-out', overflow: 'hidden' }}>
+                <ResourceDataTable
+                    resourceName="المستخدمين"
+                    resourceSubtitle="قائمة بجميع المستخدمين المسجلين في النظام"
+                    allColumns={allUserColumns}
+                    visibleColumnKeys={visibleColumnKeys}
+                    onVisibleColumnKeysChange={setVisibleColumnKeys}
+                    onSaveColumnPreferences={handleSaveColumnPreferences}
+                    data={filteredUsers}
+                    isLoading={isLoading}
+                    error={error as Error | null}
+                    selectedIds={selectedIds}
+                    onSelectionChange={setSelectedIds}
+                    onRowClick={handleRowClick}
+                    onRowDoubleClick={handleRowDoubleClick}
+                    onAdd={() => {}}
+                    onDelete={handleDeleteSelected}
+                    onExport={() => { /* Implement export logic */ }}
+                    canWrite={canWrite}
+                    filterFieldOptions={userFieldOptions}
+                    onApplyFilters={setAppliedFilters}
+                    tableDensity={density}
+                    onDensityChange={setDensity}
+                    searchTerm={searchTerm}
+                    onSearchTermChange={setSearchTerm}
+                    customToolbarActions={
+                        <Stack direction="row" spacing={1}>
+                            <Button variant="contained" onClick={() => navigate('/dashboard/users/bulk-add')} disabled={!canWrite} size="small" color="secondary">
+                                إضافة دفعة واحدة
+                            </Button>
+                            <Button variant="contained" onClick={openAddNewModal} disabled={!canWrite} size="small" startIcon={<AddIcon />}>
+                                إضافة مستخدم
+                            </Button>
+                        </Stack>
+                    }
+                />
+            </Box>
 
-            <div className={`fixed bottom-0 left-0 z-10 p-4 bg-white/95 backdrop-blur-sm border-t-2 border-primary-dark shadow-[0_-10px_20px_-5px_rgba(0,0,0,0.1)] transition-all duration-300 ease-in-out ${isSidebarOpen ? 'right-64' : 'right-20'} ${selectedUser ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
-                {selectedUser && (
-                     <div>
-                        <button onClick={() => setSelectedUserIds([])} className="absolute top-2 left-2 text-gray-500 hover:text-red-600">
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
-                        </button>
-                        <h3 className="text-lg font-semibold text-primary-dark mb-3 border-b pb-2">  {selectedUser.nameAr}</h3>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 text-sm">
-                            <div><span className="font-semibold text-gray-600">المدخل:</span><p className="text-gray-800 mt-1">{selectedUser.createdBy || '---'}</p></div>
-                            <div><span className="font-semibold text-gray-600">تاريخ الإدخال:</span><p className="text-gray-800 mt-1">{selectedUser.createdAt ? `${selectedUser.createdAt.toDate().toLocaleString('ar-SA')} ( ${selectedUser.createdAt.toDate().toLocaleString('en-GB')} )` : '---'}</p></div>
-                            <div><span className="font-semibold text-gray-600">آخر شخص معدل:</span><p className="text-gray-800 mt-1">{selectedUser.lastModifiedBy || '---'}</p></div>
-                            <div><span className="font-semibold text-gray-600">آخر تاريخ تعديل:</span><p className="text-gray-800 mt-1">{selectedUser.lastModifiedAt ? `${selectedUser.lastModifiedAt.toDate().toLocaleString('ar-SA')} ( ${selectedUser.lastModifiedAt.toDate().toLocaleString('en-GB')} )` : '---'}</p></div>
-                        </div>
-                    </div>
-                )}
-            </div>
-
-            {isFormOpen && (
-                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-start z-50 p-4 ">
-                    <div className="bg-white/90 backdrop-blur-xl p-8 rounded-2xl shadow-2xl w-full max-w-xl border border-white/20 my-8 max-h-[90vh] overflow-y-auto" dir="rtl">
-                        <h2 className="text-2xl font-bold text-primary-dark mb-6">{editingUser ? 'تعديل مستخدم' : 'إضافة مستخدم جديد'}</h2>
-                        <form onSubmit={handleFormSubmit}>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div><label className="block text-sm font-medium text-gray-700 mb-1">الاسم (عربي)</label><input name="nameAr" value={formData.nameAr} onChange={(e) => setFormData({...formData, nameAr: e.target.value})} className="w-full mt-1 p-2 border rounded-lg" required /></div>
-                                <div><label className="block text-sm font-medium text-gray-700 mb-1">الاسم (انجليزي)</label><input name="nameEn" value={formData.nameEn} onChange={(e) => setFormData({...formData, nameEn: e.target.value})} className="w-full mt-1 p-2 border rounded-lg" required /></div>
-                                <div><label className="block text-sm font-medium text-gray-700 mb-1">تاريخ البدء</label><input type="date" name="startDate" value={formData.startDate} onChange={(e) => setFormData({...formData, startDate: e.target.value})} className="w-full mt-1 p-2 border rounded-lg" required /></div>
-                                <div><label className="block text-sm font-medium text-gray-700 mb-1">تاريخ التوقف</label><input type="date" name="endDate" value={formData.endDate} onChange={(e) => setFormData({...formData, endDate: e.target.value})} className="w-full mt-1 p-2 border rounded-lg" /></div>
-                                <div className="md:col-span-2"><label className="block text-sm font-medium text-gray-700 mb-1">سبب التوقف</label><input name="reasonForLeaving" value={formData.reasonForLeaving} onChange={(e) => setFormData({...formData, reasonForLeaving: e.target.value})} className="w-full mt-1 p-2 border rounded-lg" /></div>
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">حالة المستخدم</label>
-                                    <select name="status" value={formData.status} onChange={(e) => setFormData({...formData, status: e.target.value as CrmUser['status']})} className="w-full mt-1 p-2 border rounded-lg bg-white">
-                                        <option value="Pending">قيد التفعيل</option>
-                                        <option value="Active">فعال</option>
-                                        <option value="Inactive">غير فعال</option>
-                                    </select>
-                                </div>
-                                <div><label className="block text-sm font-medium text-gray-700 mb-1">الدور</label>
-                                    <select name="roleId" value={formData.roleId} onChange={(e) => setFormData({...formData, roleId: e.target.value})} className="w-full mt-1 p-2 border rounded-lg bg-white" required>
-                                        <option value="">اختر دور...</option>
-                                        {roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}
-                                    </select>
-                                </div>
-                            </div>
-                             <div className="flex justify-end space-x-4 space-x-reverse mt-8">
-                                <button type="button" onClick={() => setIsFormOpen(false)} className="px-6 m-1 py-2 border rounded-lg">إلغاء</button>
-                                <button type="submit" className="px-6 m-1 py-2 bg-primary-dark text-white rounded-lg">حفظ</button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+            {selectedUserForDetails && (
+                <Paper square elevation={3} sx={{ height: `${panelHeight}px`, flexShrink: 0, p: 2, borderTop: 1, borderColor: 'divider', backgroundColor: 'background.paper', overflow: 'auto' }}>
+                    <Box sx={{ position: 'relative' }}>
+                        <Button onClick={() => setSelectedIds([])} sx={{ position: 'absolute', top: -8, right: -8, minWidth: 'auto', p: 0.5 }}><CloseIcon /></Button>
+                        <Typography variant="h6" fontWeight="bold" color="text.primary" mb={2} borderBottom={1} borderColor="divider" pb={1}>
+                            بيانات المستخدم: {selectedUserForDetails.nameAr}
+                        </Typography>
+                        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px 24px', fontSize: '0.875rem' }}>
+                            <Box><Typography component="span" fontWeight="bold" color="text.secondary">المدخل:</Typography> {selectedUserForDetails.createdBy || '---'}</Box>
+                            <Box><Typography component="span" fontWeight="bold" color="text.secondary">تاريخ الإدخال:</Typography> {selectedUserForDetails.createdAt?.toDate().toLocaleString() || '---'}</Box>
+                            <Box><Typography component="span" fontWeight="bold" color="text.secondary">آخر معدل:</Typography> {selectedUserForDetails.lastModifiedBy || '---'}</Box>
+                            <Box><Typography component="span" fontWeight="bold" color="text.secondary">آخر تعديل:</Typography> {selectedUserForDetails.lastModifiedAt?.toDate().toLocaleString() || '---'}</Box>
+                        </Box>
+                    </Box>
+                </Paper>
             )}
-        </div>
+
+            <Dialog open={isFormOpen} onClose={() => setIsFormOpen(false)} fullWidth maxWidth="sm">
+                <DialogTitle>
+                    {editingUser ? `تعديل المستخدم: ${editingUser.nameAr}` : 'إضافة مستخدم جديد'}
+                </DialogTitle>
+                <form onSubmit={handleFormSubmit}>
+                    <DialogContent>
+                        <Stack spacing={2} sx={{ pt: 1 }}>
+                            <TextField size="small" label="الاسم (عربي)" value={formData.nameAr} onChange={(e) => setFormData(p => ({...p, nameAr: e.target.value}))} required fullWidth />
+                            <TextField size="small" label="الاسم (انجليزي)" value={formData.nameEn} onChange={(e) => setFormData(p => ({...p, nameEn: e.target.value}))} required fullWidth />
+                            
+                            {/* --- CHANGE START: Added Email and conditional Password fields --- */}
+                            <TextField size="small" type="email" label="البريد الإلكتروني" value={formData.email} onChange={(e) => setFormData(p => ({...p, email: e.target.value}))} required fullWidth />
+                            {!editingUser && (
+                                <TextField size="small" type="password" label="كلمة المرور" value={formData.password} onChange={(e) => setFormData(p => ({...p, password: e.target.value}))} required fullWidth />
+                            )}
+                            {/* --- CHANGE END --- */}
+
+                            <TextField size="small" label="المسمى الوظيفي" value={formData.jobTitle} onChange={(e) => setFormData(p => ({...p, jobTitle: e.target.value}))} fullWidth />
+                            <TextField size="small" label="تاريخ البدء" type="date" value={formData.startDate} onChange={(e) => setFormData(p => ({...p, startDate: e.target.value}))} required fullWidth InputLabelProps={{ shrink: true }} />
+                            <TextField size="small" label="تاريخ التوقف" type="date" value={formData.endDate} onChange={(e) => setFormData(p => ({...p, endDate: e.target.value}))} fullWidth InputLabelProps={{ shrink: true }} />
+                            <TextField size="small" label="سبب التوقف" value={formData.reasonForLeaving} onChange={(e) => setFormData(p => ({...p, reasonForLeaving: e.target.value}))} fullWidth multiline rows={2} />
+                            <FormControl fullWidth size="small">
+                                <InputLabel>حالة المستخدم</InputLabel>
+                                <Select label="حالة المستخدم" value={formData.status} onChange={(e) => setFormData(p => ({...p, status: e.target.value as CrmUser['status']}))}>
+                                    <MenuItem value="Pending">قيد التفعيل</MenuItem>
+                                    <MenuItem value="Active">فعال</MenuItem>
+                                    <MenuItem value="Inactive">غير فعال</MenuItem>
+                                </Select>
+                            </FormControl>
+                             <FormControl fullWidth required size="small">
+                                <InputLabel>الدور</InputLabel>
+                                <Select label="الدور" value={formData.roleId} onChange={(e) => setFormData(p => ({...p, roleId: e.target.value}))}>
+                                    {roles?.map(role => <MenuItem key={role.id} value={role.id}>{role.name}</MenuItem>)}
+                                </Select>
+                            </FormControl>
+                        </Stack>
+                    </DialogContent>
+                    <DialogActions sx={{ p: '16px 24px' }}>
+                        <Button onClick={() => setIsFormOpen(false)}>إلغاء</Button>
+                        <Button type="submit" variant="contained">حفظ</Button>
+                    </DialogActions>
+                </form>
+            </Dialog>
+        </Box>
     );
 };
+
 export default UsersDataContent;

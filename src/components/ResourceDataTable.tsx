@@ -46,13 +46,14 @@ interface ResourceDataTableProps<T extends { id: string }> {
     onDensityChange: (density: TableDensity) => void;
     searchTerm: string;
     onSearchTermChange: (term: string) => void;
+    customToolbarActions?: React.ReactNode;
 }
 
 export const ResourceDataTable = <T extends { id: string }>({
     resourceName, resourceSubtitle, allColumns, visibleColumnKeys, onVisibleColumnKeysChange, onSaveColumnPreferences, 
     data, isLoading, error, selectedIds, onSelectionChange, onRowClick, onRowDoubleClick, 
     onAdd, onDelete, onExport, canWrite, filterFieldOptions, onApplyFilters, tableDensity, onDensityChange, 
-    searchTerm, onSearchTermChange
+    searchTerm, onSearchTermChange, customToolbarActions
 }: ResourceDataTableProps<T>) => {
 
     const [columnsAnchorEl, setColumnsAnchorEl] = useState<null | HTMLElement>(null);
@@ -117,14 +118,24 @@ export const ResourceDataTable = <T extends { id: string }>({
     };
 
     return (
-        <Paper variant="outlined">
+        // --- CHANGE START ---
+        // The root Paper component is now a flex column that fills the height of its parent.
+        <Paper 
+            variant="outlined" 
+            sx={{ 
+                height: '100%', 
+                display: 'flex', 
+                flexDirection: 'column' 
+            }}
+        >
+        {/* --- CHANGE END --- */}
             <Box sx={{ p: 2 }}>
                 <Box>
                     <Typography variant="h5" fontWeight="bold">{resourceName}</Typography>
                     <Typography variant="body2" color="text.secondary">{resourceSubtitle}</Typography>
                 </Box>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Stack direction="row">
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 1 }}>
+                    <Stack direction="row" flexWrap="wrap">
                         <Button size="small" startIcon={<ViewColumnIcon />} onClick={(e) => setColumnsAnchorEl(e.currentTarget)}>الأعمدة</Button>
                         <Button size="small" startIcon={<FilterListIcon />} onClick={(e) => setFilterAnchorEl(e.currentTarget)}>الفلاتر</Button>
                         <Button size="small" startIcon={<DensityMediumIcon />} onClick={(e) => setDensityAnchorEl(e.currentTarget)}>الكثافة</Button>
@@ -151,17 +162,23 @@ export const ResourceDataTable = <T extends { id: string }>({
                             value={searchTerm}
                             onChange={(e) => onSearchTermChange(e.target.value)}
                             InputProps={{ startAdornment: (<InputAdornment position="start"><SearchIcon /></InputAdornment>), }}
-                            sx={{ width: '250px' }}
+                            sx={{ width: '250px', '& .MuiInputBase-input': {
+                                                            padding: '6px 12px',
+                                                        },}}
                         />
-                        <Button
-                            variant="contained"
-                            size="small"
-                            startIcon={<AddIcon sx={{ ml: 1 }} />}
-                            onClick={onAdd}
-                            disabled={!canWrite}
-                        >
-                            إضافة
-                        </Button>
+                        {customToolbarActions ? (
+                            customToolbarActions
+                        ) : (
+                            <Button
+                                variant="contained"
+                                size="small"
+                                startIcon={<AddIcon sx={{ ml: 1 }} />}
+                                onClick={onAdd}
+                                disabled={!canWrite}
+                            >
+                                إضافة
+                            </Button>
+                        )}
                     </Box>
                 </Box>
             </Box>
@@ -200,12 +217,15 @@ export const ResourceDataTable = <T extends { id: string }>({
             </Menu>
             
             <Divider />
-            <TableContainer sx={{ overflowX: 'auto' }}>
-                <Table size={tableDensity === 'compact' ? 'small' : 'medium'}>
-                    <TableHead sx={{ bgcolor: 'action.hover' }}>
+            {/* --- CHANGE START --- */}
+            {/* The TableContainer will now grow to fill the available space in the Paper. */}
+            <TableContainer sx={{ flexGrow: 1, overflow: 'auto' }}>
+            {/* --- CHANGE END --- */}
+                <Table stickyHeader size={tableDensity === 'compact' ? 'small' : 'medium'}>
+                    <TableHead sx={{ bgcolor: 'primary.main', '& .MuiTableCell-root': { color: 'charcoal' } }}>
                         <TableRow>
                             <TableCell padding="checkbox">
-                                <IconButton onClick={handleSelectAllClick}>
+                                <IconButton onClick={handleSelectAllClick} sx={{ color: 'white' }}>
                                     <SelectAllIcon />
                                 </IconButton>
                             </TableCell>
