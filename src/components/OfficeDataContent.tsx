@@ -1,29 +1,45 @@
 // src/components/OfficeDataContent.tsx
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { collection, getDocs, addDoc, doc, writeBatch, updateDoc, query, where, serverTimestamp, Timestamp } from 'firebase/firestore';
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+    collection, getDocs, query, where, writeBatch, doc, setDoc, getDoc,
+    addDoc, updateDoc, serverTimestamp
+} from 'firebase/firestore';
 import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
 import { db, storage } from '../firebase';
 import { useAuth } from '../context/AuthContext';
-import { logAction } from '../utils/logHelper';
 import { useLayout } from '../context/LayoutContext';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { logAction } from '../utils/logHelper';
 
-interface Office {
-    id: string;
-    nameAr: string;
-    nameEn: string;
-    addressAr: string;
-    addressEn: string;
-    email: string;
-    contactNumbers: string[];
-    logoUrl?: string;
-    logoPath?: string;
-    firmId: string;
-    createdBy?: string;
-    createdAt?: Timestamp;
-    lastModifiedBy?: string;
-    lastModifiedAt?: Timestamp;
-}
+import { ResourceDataTable, type ColumnDefinition } from './ResourceDataTable';
+import type { Office, FilterRule, FieldOption } from '../types';
+import type { TableDensity } from './DensityMenu';
 
+import { 
+    Box, Button, Typography, CircularProgress, Paper, Avatar, Dialog, DialogActions, 
+    DialogContent, DialogTitle, TextField, Stack, IconButton, LinearProgress
+} from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
+import AddIcon from '@mui/icons-material/Add';
+import RemoveIcon from '@mui/icons-material/Remove';
+
+// --- Data Fetching ---
+const fetchOffices = async (firmId: string, filters: FilterRule[]): Promise<Office[]> => {
+    if (!firmId) throw new Error("Firm ID is required.");
+    
+    const queryConstraints = [where("firmId", "==", firmId)];
+    filters.forEach(filter => {
+        if (filter.field && filter.operator && filter.value) {
+            queryConstraints.push(where(filter.field, filter.operator, filter.value));
+        }
+    });
+    
+    const officesQuery = query(collection(db, "offices"), ...queryConstraints);
+    const snapshot = await getDocs(officesQuery);
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Office));
+};
+
+// --- Form Data Interfaces ---
 interface OfficeFormData {
     nameAr: string;
     nameEn: string;
@@ -36,106 +52,226 @@ interface OfficeFormData {
 }
 
 const OfficeDataContent: React.FC = () => {
-    const { user, userProfile, hasPermission, firmId, authLoading } = useAuth();
-    const { isSidebarOpen } = useLayout();
-    const [offices, setOffices] = useState<Office[]>([]);
-    const [isLoading, setIsLoading] = useState(false);
+    const { user, userProfile, firmId, hasPermission } = useAuth();
+    useLayout();
+    const queryClient = useQueryClient();
+
+    // --- State Management ---
     const [selectedOfficeIds, setSelectedOfficeIds] = useState<string[]>([]);
+    const [selectedOfficeForDetails, setSelectedOfficeForDetails] = useState<Office | null>(null);
+    const [searchTerm, setSearchTerm] = useState('');
+    const [appliedFilters, setAppliedFilters] = useState<FilterRule[]>([]);
+    const [density, setDensity] = useState<TableDensity>('compact');
+    const [visibleColumnKeys, setVisibleColumnKeys] = useState<string[] | null>(null);
+
+    // Form Modal State
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingOffice, setEditingOffice] = useState<Office | null>(null);
+    const [isFormLoading, setIsFormLoading] = useState(false);
     const [formData, setFormData] = useState<OfficeFormData>({
         nameAr: '', nameEn: '', addressAr: '', addressEn: '', email: '', contactNumbers: [''], logoUrl: '', logoPath: ''
     });
-    
-    const [isOptionsOpen, setIsOptionsOpen] = useState(false);
-    const optionsRef = useRef<HTMLDivElement>(null);
-    const fileInputRef = useRef<HTMLInputElement>(null);
-    const canWrite = hasPermission('offices', 'write');
-
     const [uploadProgress, setUploadProgress] = useState<number | null>(null);
     const [localFilePreview, setLocalFilePreview] = useState<string | null>(null);
 
-    useEffect(() => {
-        if (!firmId) return;
-        const fetchOffices = async () => {
-            setIsLoading(true);
-            const q = query(collection(db, "offices"), where("firmId", "==", firmId));
-            const querySnapshot = await getDocs(q);
-            setOffices(querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Office)));
-            setIsLoading(false);
-        };
-        fetchOffices();
-    }, [firmId]);
+    const canWrite = hasPermission('offices', 'write');
+    const panelHeight = 145;
 
+    // --- Data and Preferences Loading ---
     useEffect(() => {
-        const handleClickAway = (event: MouseEvent) => {
-            if (optionsRef.current && !optionsRef.current.contains(event.target as Node)) setIsOptionsOpen(false);
-        };
-        document.addEventListener('mousedown', handleClickAway);
-        return () => document.removeEventListener('mousedown', handleClickAway);
-    }, []);
-    
-    const selectedOffice = useMemo(() => {
-        if (selectedOfficeIds.length !== 1) {
-            return null;
+        if (user) {
+            const prefDocRef = doc(db, 'users', user.uid, 'preferences', 'officesTable');
+            getDoc(prefDocRef).then(docSnap => {
+                if (docSnap.exists() && docSnap.data().visibleColumns) {
+                    setVisibleColumnKeys(docSnap.data().visibleColumns);
+                } else {
+                    setVisibleColumnKeys(['logoUrl', 'nameAr', 'email', 'contactNumbers']);
+                }
+            });
         }
-        const selectedId = selectedOfficeIds[0];
-        return offices.find(o => o.id === selectedId) || null;
+    }, [user]);
+
+    const { data: offices, isLoading, error } = useQuery({
+        queryKey: ['offices', firmId, appliedFilters],
+        queryFn: () => fetchOffices(firmId!, appliedFilters),
+        enabled: !!firmId,
+    });
+
+    // --- Effects and Memos ---
+    useEffect(() => {
+        if (selectedOfficeIds.length === 1) {
+            const selectedOffice = offices?.find(o => o.id === selectedOfficeIds[0]);
+            setSelectedOfficeForDetails(selectedOffice || null);
+        } else {
+            setSelectedOfficeForDetails(null);
+        }
     }, [selectedOfficeIds, offices]);
 
+    const allOfficeColumns: ColumnDefinition<Office>[] = useMemo(() => [
+        { 
+            key: 'logoUrl', 
+            label: 'الشعار',
+            render: (office: Office) => office.logoUrl 
+                ? <Avatar src={office.logoUrl} sx={{ width: 40, height: 40, objectFit: 'contain' }} variant="rounded" /> 
+                : <Avatar sx={{ width: 40, height: 40 }} variant="rounded" />
+        },
+        { key: 'nameAr', label: 'الاسم (عربي)' },
+        { key: 'nameEn', label: 'الاسم (انجليزي)' },
+        { key: 'email', label: 'البريد الإلكتروني' },
+        { 
+            key: 'contactNumbers', 
+            label: 'أرقام التواصل',
+            render: (office: Office) => <span>{office.contactNumbers?.join(', ')}</span>
+        },
+        { key: 'addressAr', label: 'العنوان' },
+    ], []);
+    
+    const officeFieldOptions: FieldOption[] = useMemo(() => [
+        { value: 'nameAr', label: 'اسم المكتب', type: 'string' },
+        { value: 'email', label: 'البريد الإلكتروني', type: 'string' },
+    ], []);
+
+    const filteredOffices = useMemo(() => {
+        if (!offices) return [];
+        if (!searchTerm) return offices;
+        const lowercasedFilter = searchTerm.toLowerCase();
+        return offices.filter(office => 
+            Object.values(office).some(value => 
+                String(value).toLowerCase().includes(lowercasedFilter)
+            )
+        );
+    }, [offices, searchTerm]);
+
+    // --- Handlers ---
+    const handleRowClick = (office: Office) => {
+        const isSelected = selectedOfficeIds.length === 1 && selectedOfficeIds[0] === office.id;
+        setSelectedOfficeIds(isSelected ? [] : [office.id]);
+    };
+
+    const handleRowDoubleClick = (office: Office) => {
+        if (canWrite) openEditModal(office);
+    };
+    
+    const handleSaveColumnPreferences = async () => {
+        if (user && visibleColumnKeys) {
+            const prefDocRef = doc(db, 'users', user.uid, 'preferences', 'officesTable');
+            try {
+                await setDoc(prefDocRef, { visibleColumns: visibleColumnKeys });
+            } catch (error) { console.error("Error saving preferences:", error); }
+        }
+    };
+    
+    const handleExport = () => alert('Exporting to CSV...');
+
+    // --- Modal and Form Handlers ---
+    const resetForm = () => {
+        setFormData({ nameAr: '', nameEn: '', addressAr: '', addressEn: '', email: '', contactNumbers: [''], logoUrl: '', logoPath: '' });
+        setLocalFilePreview(null);
+        setUploadProgress(null);
+    };
+    
     const openAddNewModal = () => {
         setEditingOffice(null);
-        setFormData({ nameAr: '', nameEn: '', addressAr: '', addressEn: '', email: '', contactNumbers: [''], logoUrl: '', logoPath: '' });
+        resetForm();
+        setIsFormOpen(true);
+    };
+
+    const openEditModal = (office: Office) => {
+        setEditingOffice(office);
+        setFormData({
+            nameAr: office.nameAr || '',
+            nameEn: office.nameEn || '',
+            addressAr: office.addressAr || '',
+            addressEn: office.addressEn || '',
+            email: office.email || '',
+            contactNumbers: office.contactNumbers?.length ? office.contactNumbers : [''],
+            logoUrl: office.logoUrl || '',
+            logoPath: office.logoPath || '',
+        });
         setLocalFilePreview(null);
         setUploadProgress(null);
         setIsFormOpen(true);
     };
 
-    const openEditModal = () => {
-        const officeToEdit = offices.find(o => o.id === selectedOfficeIds[0]);
-        if (officeToEdit) {
-            setEditingOffice(officeToEdit);
-            setFormData({
-                nameAr: officeToEdit.nameAr,
-                nameEn: officeToEdit.nameEn,
-                addressAr: officeToEdit.addressAr,
-                addressEn: officeToEdit.addressEn,
-                email: officeToEdit.email,
-                contactNumbers: officeToEdit.contactNumbers || [''],
-                logoUrl: officeToEdit.logoUrl || '',
-                logoPath: officeToEdit.logoPath || '',
-            });
-            setLocalFilePreview(null);
-            setUploadProgress(null);
-            setIsFormOpen(true);
-            setIsOptionsOpen(false);
+    const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        setFormData({ ...formData, [e.target.name]: e.target.value });
+    };
+
+    const handleContactChange = (index: number, value: string) => {
+        const updatedContacts = [...formData.contactNumbers];
+        updatedContacts[index] = value;
+        setFormData({ ...formData, contactNumbers: updatedContacts });
+    };
+
+    const addContactField = () => {
+        setFormData({ ...formData, contactNumbers: [...formData.contactNumbers, ''] });
+    };
+
+    const removeContactField = (index: number) => {
+        if (formData.contactNumbers.length > 1) {
+            const updatedContacts = formData.contactNumbers.filter((_, i) => i !== index);
+            setFormData({ ...formData, contactNumbers: updatedContacts });
+        }
+    };
+
+    const handleFormSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!firmId || !user || !userProfile || !userProfile.nameAr) return;
+        setIsFormLoading(true);
+
+        try {
+            if (editingOffice) {
+                const officeRef = doc(db, "offices", editingOffice.id);
+                await updateDoc(officeRef, { ...formData, lastModifiedAt: serverTimestamp(), lastModifiedBy: userProfile.nameAr });
+                await logAction(user.uid, userProfile.nameAr, firmId, 'UPDATE', 'Office', formData.nameAr);
+            } else {
+                await addDoc(collection(db, "offices"), { ...formData, firmId, createdAt: serverTimestamp(), createdBy: userProfile.nameAr, lastModifiedAt: serverTimestamp(), lastModifiedBy: userProfile.nameAr });
+                await logAction(user.uid, userProfile.nameAr, firmId, 'CREATE', 'Office', formData.nameAr);
+            }
+            queryClient.invalidateQueries({ queryKey: ['offices', firmId] });
+            setIsFormOpen(false);
+        } catch (err) {
+            console.error("Error submitting form:", err);
+        } finally {
+            setIsFormLoading(false);
         }
     };
     
+    const handleDeleteSelected = async () => {
+        if (!canWrite || !firmId || !user || !userProfile || selectedOfficeIds.length === 0) return;
+        if (window.confirm(`Are you sure you want to delete ${selectedOfficeIds.length} office(s)?`)) {
+            const batch = writeBatch(db);
+            selectedOfficeIds.forEach(id => {
+                const officeToDelete = offices?.find(o => o.id === id);
+                if (officeToDelete) {
+                    batch.delete(doc(db, "offices", id));
+                    if (officeToDelete.logoPath) {
+                        deleteObject(ref(storage, officeToDelete.logoPath)).catch(err => console.error("Error deleting logo:", err));
+                    }
+                }
+            });
+            try {
+                await batch.commit();
+                await logAction(user.uid, userProfile.nameAr, firmId, 'DELETE', 'Office', `${selectedOfficeIds.length} office(s)`);
+                setSelectedOfficeIds([]);
+                queryClient.invalidateQueries({ queryKey: ['offices', firmId] });
+            } catch (err) { console.error("Error deleting offices:", err); }
+        }
+    };
+
     const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file || !firmId) return;
-
         setLocalFilePreview(URL.createObjectURL(file));
         setUploadProgress(0);
-
         if (formData.logoPath) {
-            try {
-                await deleteObject(ref(storage, formData.logoPath));
-            } catch (err) {
-                console.error("Could not delete old logo:", err);
-            }
+            try { await deleteObject(ref(storage, formData.logoPath)); } 
+            catch (err) { console.error("Could not delete old logo:", err); }
         }
-
         const logoPath = `office_logos/${firmId}/${Date.now()}_${file.name}`;
-        const uploadRef = ref(storage, logoPath);
-        const uploadTask = uploadBytesResumable(uploadRef, file);
-
+        const uploadTask = uploadBytesResumable(ref(storage, logoPath), file);
         uploadTask.on('state_changed',
-            (snapshot) => {
-                const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-                setUploadProgress(progress);
-            },
+            (snapshot) => setUploadProgress((snapshot.bytesTransferred / snapshot.totalBytes) * 100),
             (error) => {
                 console.error("Upload failed:", error);
                 setUploadProgress(null);
@@ -150,272 +286,112 @@ const OfficeDataContent: React.FC = () => {
         );
     };
 
-    const handleFormSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!firmId || !user || !userProfile || !userProfile.nameAr) return;
-
-        setIsLoading(true);
-        
-        try {
-            if (editingOffice) {
-                const officeData = { 
-                    ...formData, 
-                    lastModifiedAt: serverTimestamp(),
-                    lastModifiedBy: userProfile.nameAr
-                };
-                const officeRef = doc(db, "offices", editingOffice.id);
-                await updateDoc(officeRef, officeData);
-                
-                const updatedOfficeForState = {
-                    ...editingOffice,
-                    ...formData,
-                    lastModifiedAt: Timestamp.now(),
-                    lastModifiedBy: userProfile.nameAr
-                };
-                setOffices(offices.map(o => o.id === editingOffice.id ? updatedOfficeForState : o));
-            } else {
-                const officeData = { 
-                    ...formData, 
-                    firmId,
-                    createdAt: serverTimestamp(),
-                    createdBy: userProfile.nameAr,
-                    lastModifiedAt: serverTimestamp(),
-                    lastModifiedBy: userProfile.nameAr
-                };
-                const docRef = await addDoc(collection(db, "offices"), officeData);
-                setOffices(prev => [...prev, { id: docRef.id, ...officeData, createdAt: Timestamp.now(), lastModifiedAt: Timestamp.now() } as Office]);
-            }
-            
-            await logAction(
-                user.uid,
-                userProfile.nameAr,
-                firmId,
-                editingOffice ? 'UPDATE' : 'CREATE',
-                'Office',
-                formData.nameAr
-            );
-            
-            setIsFormOpen(false);
-        } catch (err) {
-            console.error(err);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-    
-    const handleDeleteSelected = async () => {
-        if (!firmId || !user || !userProfile) return;
-        if (window.confirm(`Are you sure you want to delete ${selectedOfficeIds.length} selected office(s)?`)) {
-            setIsLoading(true);
-            const batch = writeBatch(db);
-            const deletePromises: Promise<void>[] = [];
-
-            selectedOfficeIds.forEach(id => {
-                const officeToDelete = offices.find(o => o.id === id);
-                if (officeToDelete) {
-                    batch.delete(doc(db, "offices", id));
-                    if (officeToDelete.logoPath) {
-                        deletePromises.push(deleteObject(ref(storage, officeToDelete.logoPath)));
-                    }
+    // --- Render ---
+    if (!visibleColumnKeys || !hasPermission('offices', 'read')) {
+        return (
+            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', p: 8 }}>
+                {!hasPermission('offices', 'read') 
+                    ? <Typography color="error">ليس لديك الصلاحية لعرض هذه الصفحة.</Typography>
+                    : <CircularProgress />
                 }
-            });
-
-            try {
-                await Promise.all(deletePromises);
-                await batch.commit();
-                await logAction(user.uid, userProfile.nameAr, firmId, 'DELETE', 'Office', `${selectedOfficeIds.length} office(s)`);
-                setOffices(prev => prev.filter(o => !selectedOfficeIds.includes(o.id)));
-                setSelectedOfficeIds([]);
-                setIsOptionsOpen(false);
-            } catch (err) {
-                console.error("Error deleting selected offices: ", err);
-            } finally {
-                setIsLoading(false);
-            }
-        }
-    };
-
-    const handleDoubleClickEdit = (officeId: string) => {
-        if (!canWrite) return;
-        const officeToEdit = offices.find(o => o.id === officeId);
-        if(officeToEdit) {
-            setSelectedOfficeIds([officeId]);
-            openEditModal();
-        }
-    };
-    
-    const handleRowClick = (id: string) => {
-        setSelectedOfficeIds([id]);
-    };
-    
-    const handleCheckboxClick = (id: string) => {
-        setSelectedOfficeIds(prev => 
-            prev.includes(id) 
-            ? prev.filter(pId => pId !== id)
-            : [...prev, id]
+            </Box>
         );
-    };
-
-    const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => setFormData({...formData, [e.target.name]: e.target.value});
-    const handleContactChange = (i: number, val: string) => {
-        const newNums = [...(formData.contactNumbers || [])];
-        newNums[i] = val;
-        setFormData({...formData, contactNumbers: newNums});
-    };
-    const addContactField = () => setFormData({...formData, contactNumbers: [...(formData.contactNumbers || []), '']});
-    const removeContactField = (i: number) => {
-        if (formData.contactNumbers && formData.contactNumbers.length > 1) {
-            setFormData({...formData, contactNumbers: formData.contactNumbers.filter((_, idx) => idx !== i)});
-        }
-    };
-    const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => setSelectedOfficeIds(e.target.checked ? offices.map(o => o.id) : []);
-    const isAllSelected = offices.length > 0 && selectedOfficeIds.length === offices.length;
-
-    if (authLoading) return <div className="p-8 text-center">Loading...</div>;
-    if (!hasPermission('offices', 'read')) return <div className="p-8 text-center text-red-500">ليس لديك الصلاحية لعرض هذه الصفحة.</div>;
-
+    }
+    
     return (
-        <div className="h-full">
-            <div className="bg-white rounded-lg shadow-lg p-6 border border-card-border mb-40">
-                <div className="flex justify-between items-center mb-4 min-h-[40px]">
-                    <div className="flex items-center">
-                        <h2 className="text-xl font-semibold text-primary-dark">بيانات المكاتب</h2>
-                        {selectedOfficeIds.length > 0 && (
-                             <div className="relative mr-4" ref={optionsRef}>
-                                <button onClick={() => setIsOptionsOpen(p => !p)} className="bg-gray-200 text-primary-dark font-bold py-2 px-4 rounded-lg flex items-center">
-                                    {`(${selectedOfficeIds.length}) خيارات`}
-                                </button>
-                                {isOptionsOpen && (
-                                    <div className="absolute top-full right-0 mt-2 w-48 bg-white rounded-md shadow-lg z-20 border">
-                                        <button onClick={openEditModal} disabled={selectedOfficeIds.length !== 1 || !canWrite} className="w-full text-right block px-4 py-2 text-sm hover:bg-gray-100 disabled:opacity-50">تعديل</button>
-                                        <button onClick={handleDeleteSelected} disabled={!canWrite} className="w-full text-right block px-4 py-2 text-sm text-red-600 hover:bg-gray-100 disabled:opacity-50">حذف</button>
-                                    </div>
-                                )}
-                             </div>
-                        )}
-                    </div>
-                    <button onClick={openAddNewModal} disabled={!canWrite} className="bg-primary-dark text-white py-2 px-4 rounded-lg font-bold disabled:bg-gray-400">إضافة مكتب جديد</button>
-                </div>
-                <div className="overflow-x-auto">
-                    <table className="min-w-full bg-white">
-                        <thead className="bg-gray-100">
-                            <tr>
-                                <th className="p-3 w-16 text-center"><input type="checkbox" checked={isAllSelected} onChange={handleSelectAll} disabled={!canWrite} /></th>
-                                <th className="p-3 text-right">الشعار</th>
-                                <th className="p-3 text-right">الاسم</th>
-                                <th className="p-3 text-right">البريد الإلكتروني</th>
-                                <th className="p-3 text-right">أرقام التواصل</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {offices.map((office) => (
-                                <tr key={office.id} 
-                                    className={`border-b cursor-pointer ${selectedOfficeIds.includes(office.id) ? 'bg-primary-light' : 'hover:bg-gray-50'}`}
-                                    onClick={() => handleRowClick(office.id)}
-                                    onDoubleClick={() => handleDoubleClickEdit(office.id)}
-                                >
-                                    <td className="p-3 w-16 text-center" onClick={(e) => { e.stopPropagation(); handleCheckboxClick(office.id); }}>
-                                        <input type="checkbox" readOnly checked={selectedOfficeIds.includes(office.id)} disabled={!canWrite} />
-                                    </td>
-                                    <td className="p-3">{office.logoUrl ? <img src={office.logoUrl} alt="logo" className="h-10 w-20 object-contain"/> : <div className="h-10 w-20 bg-gray-200 rounded"/>}</td>
-                                    <td className="p-3">{office.nameAr} / {office.nameEn}</td>
-                                    <td className="p-3">{office.email}</td>
-                                    <td className="p-3">{office.contactNumbers?.join(', ') || ''}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+        <Box sx={{ p: { xs: 1, sm: 2 }, height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <Box sx={{ height: selectedOfficeForDetails ? `calc(100% - ${panelHeight}px)` : '100%', transition: 'height 0.3s ease-in-out', overflow: 'hidden' }}>
+                <ResourceDataTable
+                    resourceName="المكاتب"
+                    resourceSubtitle="قائمة بجميع مكاتب الشركة المسجلة"
+                    allColumns={allOfficeColumns}
+                    visibleColumnKeys={visibleColumnKeys}
+                    onVisibleColumnKeysChange={setVisibleColumnKeys}
+                    onSaveColumnPreferences={handleSaveColumnPreferences}
+                    data={filteredOffices}
+                    isLoading={isLoading}
+                    error={error as Error | null}
+                    selectedIds={selectedOfficeIds}
+                    onSelectionChange={setSelectedOfficeIds}
+                    onRowClick={handleRowClick}
+                    onRowDoubleClick={handleRowDoubleClick}
+                    onAdd={openAddNewModal}
+                    onDelete={handleDeleteSelected}
+                    onExport={handleExport}
+                    canWrite={canWrite}
+                    filterFieldOptions={officeFieldOptions}
+                    onApplyFilters={setAppliedFilters}
+                    tableDensity={density}
+                    onDensityChange={setDensity}
+                    searchTerm={searchTerm}
+                    onSearchTermChange={setSearchTerm}
+                />
+            </Box>
 
-            <div className={`fixed bottom-0 left-0 z-10 p-4 bg-white/95 backdrop-blur-sm border-t-2 border-primary-dark shadow-[0_-10px_20px_-5px_rgba(0,0,0,0.1)] transition-all duration-300 ease-in-out ${isSidebarOpen ? 'right-64' : 'right-20'} ${selectedOffice ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
-                {selectedOffice && (
-                     <div>
-                        <button onClick={() => setSelectedOfficeIds([])} className="absolute top-2 left-2 text-gray-500 hover:text-red-600">
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
-                        </button>
-                        <h3 className="text-lg font-semibold text-primary-dark mb-3 border-b pb-2">  {selectedOffice.nameAr}</h3>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 text-sm">
-                            <div>
-                                <span className="font-semibold text-gray-600">المدخل:</span>
-                                <p className="text-gray-800 mt-1">{selectedOffice.createdBy || '---'}</p>
-                            </div>
-                            <div>
-                                <span className="font-semibold text-gray-600">تاريخ الإدخال:</span>
-                                <p className="text-gray-800 mt-1">
-                                    {selectedOffice.createdAt ? `${selectedOffice.createdAt.toDate().toLocaleString('ar-SA')} ( ${selectedOffice.createdAt.toDate().toLocaleString('en-GB')} )` : '---'}
-                                </p>
-                            </div>
-                            <div>
-                                <span className="font-semibold text-gray-600">آخر شخص معدل:</span>
-                                <p className="text-gray-800 mt-1">{selectedOffice.lastModifiedBy || '---'}</p>
-                            </div>
-                            <div>
-                                <span className="font-semibold text-gray-600">آخر تاريخ تعديل:</span>
-                                <p className="text-gray-800 mt-1">
-                                    {selectedOffice.lastModifiedAt ? `${selectedOffice.lastModifiedAt.toDate().toLocaleString('ar-SA')} ( ${selectedOffice.lastModifiedAt.toDate().toLocaleString('en-GB')} )` : '---'}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                )}
-            </div>
-
-            {isFormOpen && (
-                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-start z-50 p-4">
-                    <div className="bg-white/90 backdrop-blur-xl p-8 rounded-2xl shadow-2xl w-full max-w-xl border border-white/20 my-8 max-h-[90vh] overflow-y-auto" dir="rtl">
-                        <h2 className="text-2xl font-bold text-primary-dark mb-6">{editingOffice ? 'تعديل مكتب' : 'إضافة مكتب جديد'}</h2>
-                        <form onSubmit={handleFormSubmit} className="space-y-4">
-                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <input name="nameAr" placeholder="اسم المكتب (عربي)" value={formData.nameAr} onChange={handleInputChange} className="p-2 border rounded bg-white/70" required />
-                                <input name="nameEn" placeholder="اسم المكتب (انجليزي)" value={formData.nameEn} onChange={handleInputChange} className="p-2 border rounded bg-white/70" />
-                                <input name="addressAr" placeholder="العنوان (عربي)" value={formData.addressAr} onChange={handleInputChange} className="md:col-span-2 p-2 border rounded bg-white/70" />
-                                <input name="addressEn" placeholder="العنوان (انجليزي)" value={formData.addressEn} onChange={handleInputChange} className="md:col-span-2 p-2 border rounded bg-white/70" />
-                                <input type="email" name="email" placeholder="البريد الإلكتروني" value={formData.email} onChange={handleInputChange} className="md:col-span-2 p-2 border rounded bg-white/70" required />
-                                <div className="md:col-span-2">
-                                     <label className="text-sm font-medium text-gray-700">أرقام التواصل</label>
-                                     {(formData.contactNumbers || []).map((num, i) => (
-                                         <div key={i} className="flex items-center mt-1 gap-2">
-                                            <input value={num} onChange={(e) => handleContactChange(i, e.target.value)} className="w-full p-2 border rounded bg-white/70" />
-                                            {formData.contactNumbers && formData.contactNumbers.length > 1 && (
-                                                <button type="button" onClick={() => removeContactField(i)} className="p-2 text-red-500 font-bold">X</button>
-                                            )}
-                                        </div>
-                                     ))}
-                                     <button type="button" onClick={addContactField} className="text-sm text-primary-dark mt-2">+ إضافة رقم آخر</button>
-                                </div>
-                                <div className="md:col-span-2">
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">شعار المكتب</label>
-                                    <div className="flex items-center space-x-4 space-x-reverse mt-1">
-                                        <label htmlFor="logo-upload" className="cursor-pointer bg-primary-light text-primary-dark font-semibold py-2 px-4 rounded-full hover:bg-primary-light-hover transition-colors">
-                                            اختر ملف
-                                        </label>
-                                        <input id="logo-upload" name="logo" type="file" onChange={handleFileChange} className="hidden" ref={fileInputRef} />
-                                        
-                                        {uploadProgress !== null && (
-                                            <div className="text-sm text-primary-dark font-semibold">
-                                                {`جاري الرفع... ${uploadProgress.toFixed(0)}%`}
-                                            </div>
-                                        )}
-                                    </div>
-                                    {(localFilePreview || formData.logoUrl) && (
-                                        <div className="mt-4">
-                                            <img src={localFilePreview || formData.logoUrl} alt="Preview" className="h-24 w-auto object-contain rounded border p-2"/>
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                            <div className="flex justify-end space-x-4 space-x-reverse mt-8">
-                                <button type="button" onClick={() => setIsFormOpen(false)} className="px-6 m-1 py-2 border rounded-lg">إلغاء</button>
-                                <button type="submit" className="px-6 m-1 py-2 bg-primary-dark text-white rounded-lg disabled:bg-primary-medium disabled:cursor-wait" disabled={isLoading || uploadProgress !== null}>
-                                    {isLoading ? 'جاري الحفظ...' : 'حفظ'}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+            {selectedOfficeForDetails && (
+                <Paper square elevation={3} sx={{ height: `${panelHeight}px`, flexShrink: 0, p: 2, borderTop: 1, borderColor: 'divider', backgroundColor: 'background.paper', overflow: 'auto', transition: 'all 0.3s ease-in-out' }}>
+                    <Box sx={{ position: 'relative' }}>
+                        <IconButton onClick={() => setSelectedOfficeIds([])} sx={{ position: 'absolute', top: -12, right: -12 }}><CloseIcon /></IconButton>
+                        <Typography variant="h6" fontWeight="bold" color="text.primary" mb={2} borderBottom={1} borderColor="divider" pb={1}>سجل بيانات المكتب: {selectedOfficeForDetails.nameAr}</Typography>
+                        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' }, gap: '8px 24px', fontSize: '0.875rem' }}>
+                            <Box><Typography component="span" fontWeight="bold" color="text.secondary">المدخل:</Typography> {selectedOfficeForDetails.createdBy || '---'}</Box>
+                            <Box><Typography component="span" fontWeight="bold" color="text.secondary">تاريخ الإدخال:</Typography> {selectedOfficeForDetails.createdAt?.toDate().toLocaleString() || '---'}</Box>
+                            <Box><Typography component="span" fontWeight="bold" color="text.secondary">آخر معدل:</Typography> {selectedOfficeForDetails.lastModifiedBy || '---'}</Box>
+                            <Box><Typography component="span" fontWeight="bold" color="text.secondary">آخر تعديل:</Typography> {selectedOfficeForDetails.lastModifiedAt?.toDate().toLocaleString() || '---'}</Box>
+                        </Box>
+                    </Box>
+                </Paper>
             )}
-        </div>
+
+            <Dialog open={isFormOpen} onClose={() => setIsFormOpen(false)} fullWidth maxWidth="md">
+                <DialogTitle>
+                    {editingOffice ? `تعديل مكتب: ${editingOffice.nameAr}` : 'إضافة مكتب جديد'}
+                </DialogTitle>
+                <form onSubmit={handleFormSubmit}>
+                    <DialogContent>
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', mx: -1.5, pt: 1 }}>
+                            <Box sx={{ p: 1.5, width: { xs: '100%', sm: '50%' } }}><TextField fullWidth required size="small" label="اسم المكتب (عربي)" name="nameAr" value={formData.nameAr} onChange={handleInputChange} /></Box>
+                            <Box sx={{ p: 1.5, width: { xs: '100%', sm: '50%' } }}><TextField fullWidth size="small" label="اسم المكتب (انجليزي)" name="nameEn" value={formData.nameEn} onChange={handleInputChange} /></Box>
+                            <Box sx={{ p: 1.5, width: '100%' }}><TextField fullWidth size="small" label="العنوان (عربي)" name="addressAr" value={formData.addressAr} onChange={handleInputChange} /></Box>
+                            <Box sx={{ p: 1.5, width: '100%' }}><TextField fullWidth size="small" label="العنوان (انجليزي)" name="addressEn" value={formData.addressEn} onChange={handleInputChange} /></Box>
+                            <Box sx={{ p: 1.5, width: '100%' }}><TextField fullWidth required size="small" type="email" label="البريد الإلكتروني" name="email" value={formData.email} onChange={handleInputChange} /></Box>
+                            <Box sx={{ p: 1.5, width: '100%' }}><Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1 }}>أرقام التواصل</Typography></Box>
+                            {formData.contactNumbers.map((num, index) => (
+                                <Box sx={{ p: 1.5, width: '100%', pt:0 }} key={index}>
+                                    <Stack direction="row" spacing={1} alignItems="center">
+                                        <TextField fullWidth size="small" label={`رقم #${index + 1}`} value={num} onChange={(e) => handleContactChange(index, e.target.value)} />
+                                        <IconButton onClick={() => removeContactField(index)} size="small" disabled={formData.contactNumbers.length <= 1}><RemoveIcon /></IconButton>
+                                    </Stack>
+                                </Box>
+                            ))}
+                            <Box sx={{ px: 1.5, width: '100%' }}><Button startIcon={<AddIcon />} onClick={addContactField} size="small">إضافة رقم آخر</Button></Box>
+                            <Box sx={{ p: 1.5, width: '100%' }}>
+                                <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 2, mb: 1 }}>شعار المكتب</Typography>
+                                <Button variant="outlined" component="label" size="small">اختر ملف<input type="file" hidden onChange={handleFileChange} accept="image/*" /></Button>
+                                {(localFilePreview || formData.logoUrl) && (
+                                    <Box sx={{ mt: 2, border: '1px dashed grey', p: 1, width: 'fit-content', borderRadius: 1 }}>
+                                        <img src={localFilePreview || formData.logoUrl} alt="Preview" style={{ height: 100, width: 'auto', objectFit: 'contain' }}/>
+                                    </Box>
+                                )}
+                                {uploadProgress !== null && (
+                                    <Box sx={{ width: '100%', mt: 1 }}>
+                                        <LinearProgress variant="determinate" value={uploadProgress} />
+                                        <Typography variant="body2" color="text.secondary" align="center">{`${Math.round(uploadProgress)}%`}</Typography>
+                                    </Box>
+                                )}
+                            </Box>
+                        </Box>
+                    </DialogContent>
+                    <DialogActions sx={{ p: '16px 24px' }}>
+                        <Button onClick={() => setIsFormOpen(false)} variant="outlined" color="inherit">إلغاء</Button>
+                        <Button type="submit" variant="contained" disabled={isFormLoading || uploadProgress !== null}>
+                            {isFormLoading ? 'جاري الحفظ...' : 'حفظ'}
+                        </Button>
+                    </DialogActions>
+                </form>
+            </Dialog>
+        </Box>
     );
 };
+
 export default OfficeDataContent;

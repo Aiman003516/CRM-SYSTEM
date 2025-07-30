@@ -1,155 +1,139 @@
 // src/components/ServicesContent.tsx
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { collection, getDocs, addDoc, doc, updateDoc, writeBatch, query, where, serverTimestamp, Timestamp } from 'firebase/firestore';
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+    collection, getDocs, addDoc, doc, updateDoc, writeBatch, query, where,
+    serverTimestamp, setDoc, getDoc
+} from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { logAction } from '../utils/logHelper';
-import { useLayout } from '../context/LayoutContext';
 
-interface Service {
-    id: string;
-    serviceCode: string;
-    serviceName: string;
-    price: number;
-    startDate: string;
-    endDate: string;
-    terminationReason: string;
-    firmId: string;
-    createdBy?: string;
-    createdAt?: Timestamp;
-    lastModifiedBy?: string;
-    lastModifiedAt?: Timestamp;
-}
+import { ResourceDataTable, type ColumnDefinition } from './ResourceDataTable';
+import type { Service, FilterRule, FieldOption } from '../types';
+import type { TableDensity } from './DensityMenu';
 
-const initialFormData: Omit<Service, 'id' | 'firmId' | 'createdBy' | 'createdAt' | 'lastModifiedBy' | 'lastModifiedAt'> = {
-    serviceCode: '',
-    serviceName: '',
-    price: 0,
-    startDate: '',
-    endDate: '',
-    terminationReason: '',
+import {
+    Box, Button, Typography, CircularProgress, Paper, Dialog, DialogActions,
+    DialogContent, DialogTitle, TextField, IconButton
+} from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
+
+// --- Data Fetching ---
+const fetchServices = async (firmId: string): Promise<Service[]> => {
+    if (!firmId) throw new Error("Firm ID is required.");
+    const q = query(collection(db, "services"), where("firmId", "==", firmId));
+    const snapshot = await getDocs(q);
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Service));
 };
+
+// --- Form Data Type ---
+type ServiceFormData = Omit<Service, 'id' | 'firmId' | 'createdBy' | 'createdAt' | 'lastModifiedBy' | 'lastModifiedAt'>;
 
 const ServicesContent: React.FC = () => {
     const { user, userProfile, hasPermission, firmId, authLoading } = useAuth();
-    const { isSidebarOpen } = useLayout();
-    const [services, setServices] = useState<Service[]>([]);
+    const queryClient = useQueryClient();
+
+    // --- State Management ---
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [selectedServiceForDetails, setSelectedServiceForDetails] = useState<Service | null>(null);
+    const [searchTerm, setSearchTerm] = useState('');
+    const [, setAppliedFilters] = useState<FilterRule[]>([]);
+    const [density, setDensity] = useState<TableDensity>('compact');
+    const [visibleColumnKeys, setVisibleColumnKeys] = useState<string[] | null>(null);
+
+    // Form Modal State
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingService, setEditingService] = useState<Service | null>(null);
-    const [formData, setFormData] = useState(initialFormData);
-    const [isLoading, setIsLoading] = useState(false);
-    
-    const [isOptionsOpen, setIsOptionsOpen] = useState(false);
-    const optionsRef = useRef<HTMLDivElement>(null);
+    const [isFormLoading, setIsFormLoading] = useState(false);
+    const [formData, setFormData] = useState<ServiceFormData>({
+        serviceCode: '', serviceName: '', price: 0, startDate: '', endDate: '', terminationReason: '',
+    });
+
     const canWrite = hasPermission('services', 'write');
+    const panelHeight = 145;
 
+    // --- Data and Preferences Loading ---
     useEffect(() => {
-        if (!firmId) return;
-        const fetchData = async () => {
-            setIsLoading(true);
-            const q = query(collection(db, "services"), where("firmId", "==", firmId));
-            const snapshot = await getDocs(q);
-            setServices(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Service)));
-            setIsLoading(false);
-        };
-        fetchData().catch(console.error);
-    }, [firmId]);
-    
-    useEffect(() => {
-        const handleClickAway = (e: MouseEvent) => {
-            if (optionsRef.current && !optionsRef.current.contains(e.target as Node)) {
-                setIsOptionsOpen(false);
-            }
-        };
-        document.addEventListener('mousedown', handleClickAway);
-        return () => document.removeEventListener('mousedown', handleClickAway);
-    }, []);
+        if (user) {
+            const prefDocRef = doc(db, 'users', user.uid, 'preferences', 'servicesTable');
+            getDoc(prefDocRef).then(docSnap => {
+                setVisibleColumnKeys(
+                    docSnap.exists() ? docSnap.data().visibleColumns : ['serviceCode', 'serviceName', 'price', 'startDate']
+                );
+            });
+        }
+    }, [user]);
 
-    const selectedService = useMemo(() => {
-        if (selectedIds.length !== 1) return null;
-        return services.find(s => s.id === selectedIds[0]) || null;
+    const { data: services, isLoading, error } = useQuery({
+        queryKey: ['services', firmId],
+        queryFn: () => fetchServices(firmId!),
+        enabled: !!firmId,
+    });
+
+    // --- Effects and Memos ---
+    useEffect(() => {
+        if (selectedIds.length === 1 && services) {
+            setSelectedServiceForDetails(services.find(s => s.id === selectedIds[0]) || null);
+        } else {
+            setSelectedServiceForDetails(null);
+        }
     }, [selectedIds, services]);
 
+    const allServiceColumns: ColumnDefinition<Service>[] = useMemo(() => [
+        { key: 'serviceCode', label: 'كود الخدمة' },
+        { key: 'serviceName', label: 'اسم الخدمة' },
+        { key: 'price', label: 'السعر', render: (s) => s.price.toLocaleString() },
+        { key: 'startDate', label: 'تاريخ البدء' },
+        { key: 'endDate', label: 'تاريخ الانتهاء' },
+    ], []);
+
+    const serviceFieldOptions: FieldOption[] = useMemo(() => [
+        { value: 'serviceName', label: 'اسم الخدمة', type: 'string' },
+        { value: 'serviceCode', label: 'كود الخدمة', type: 'string' },
+    ], []);
+
+    const filteredServices = useMemo(() => {
+        if (!services) return [];
+        if (!searchTerm) return services;
+        const lowercasedFilter = searchTerm.toLowerCase();
+        return services.filter(service =>
+            Object.values(service).some(value => String(value).toLowerCase().includes(lowercasedFilter))
+        );
+    }, [services, searchTerm]);
+
+    // --- Handlers ---
+    const handleRowClick = (service: Service) => {
+        setSelectedIds(selectedIds.includes(service.id) ? [] : [service.id]);
+    };
+
+    const handleRowDoubleClick = (service: Service) => {
+        if (canWrite) openEditModal(service);
+    };
+
+    const handleSaveColumnPreferences = async () => {
+        if (user && visibleColumnKeys) {
+            await setDoc(doc(db, 'users', user.uid, 'preferences', 'servicesTable'), { visibleColumns: visibleColumnKeys });
+        }
+    };
+    
+    // --- Modal and Form Handlers ---
     const openAddNewModal = () => {
         setEditingService(null);
         setFormData({
-            ...initialFormData,
             serviceCode: `SER-${Date.now().toString().slice(-6)}`,
+            serviceName: '', price: 0, startDate: '', endDate: '', terminationReason: '',
         });
         setIsFormOpen(true);
     };
 
-    const openEditModal = () => {
-        const serviceToEdit = services.find(s => s.id === selectedIds[0]);
-        if (serviceToEdit) {
-            setEditingService(serviceToEdit);
-            const { id, firmId, createdBy, createdAt, lastModifiedBy, lastModifiedAt, ...editableData } = serviceToEdit;
-            setFormData(editableData);
-            setIsFormOpen(true);
-            setIsOptionsOpen(false);
-        }
-    };
-
-    const handleDoubleClickEdit = (serviceId: string) => {
-        if (!canWrite) return;
-        const serviceToEdit = services.find(s => s.id === serviceId);
-        if(serviceToEdit){
-            setSelectedIds([serviceId]);
-            openEditModal();
-        }
-    };
-
-    const handleDeleteSelected = async () => {
-        if (!firmId || !user || !userProfile) return;
-        if (window.confirm(`Are you sure you want to delete ${selectedIds.length} selected service(s)?`)) {
-            const batch = writeBatch(db);
-            selectedIds.forEach(id => batch.delete(doc(db, "services", id)));
-            await batch.commit();
-            await logAction(user.uid, userProfile.nameAr, firmId, 'DELETE', 'Service', `${selectedIds.length} service(s)`);
-            setServices(services.filter(s => !selectedIds.includes(s.id)));
-            setSelectedIds([]);
-        }
-    };
-
-    const handleFormSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!firmId || !user || !userProfile || !userProfile.nameAr) return;
-        setIsLoading(true);
-
-        try {
-            if (editingService) {
-                const dataToSave = { 
-                    ...formData, 
-                    lastModifiedAt: serverTimestamp(),
-                    lastModifiedBy: userProfile.nameAr
-                };
-                await updateDoc(doc(db, "services", editingService.id), dataToSave);
-                const updatedServiceForState = {
-                    ...editingService,
-                    ...dataToSave,
-                    lastModifiedAt: Timestamp.now(),
-                };
-                setServices(services.map(s => s.id === editingService.id ? updatedServiceForState : s));
-            } else {
-                const dataToSave = { 
-                    ...formData, 
-                    firmId,
-                    createdAt: serverTimestamp(),
-                    createdBy: userProfile.nameAr,
-                    lastModifiedAt: serverTimestamp(),
-                    lastModifiedBy: userProfile.nameAr
-                };
-                const docRef = await addDoc(collection(db, "services"), dataToSave);
-                setServices(prev => [...prev, { id: docRef.id, ...dataToSave, createdAt: Timestamp.now(), lastModifiedAt: Timestamp.now() } as Service]);
-            }
-            await logAction(user.uid, userProfile.nameAr, firmId, editingService ? 'UPDATE' : 'CREATE', 'Service', formData.serviceName);
-            setIsFormOpen(false);
-        } catch (error) {
-            console.error("Error saving service:", error);
-        } finally {
-            setIsLoading(false);
-        }
+    const openEditModal = (service: Service) => {
+        setEditingService(service);
+        setFormData({
+            serviceCode: service.serviceCode, serviceName: service.serviceName, price: service.price,
+            startDate: service.startDate, endDate: service.endDate, terminationReason: service.terminationReason,
+        });
+        setIsFormOpen(true);
     };
 
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -157,108 +141,114 @@ const ServicesContent: React.FC = () => {
         setFormData(prev => ({ ...prev, [name]: type === 'number' ? parseFloat(value) || 0 : value }));
     };
 
-    const handleRowClick = (id: string) => setSelectedIds([id]);
-    const handleCheckboxClick = (id: string) => setSelectedIds(prev => prev.includes(id) ? prev.filter(pId => pId !== id) : [...prev, id]);
-    const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => setSelectedIds(e.target.checked ? services.map(s => s.id) : []);
-    const isAllSelected = services.length > 0 && selectedIds.length === services.length;
+    const handleFormSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!firmId || !user || !userProfile) return;
+        setIsFormLoading(true);
 
-    if (authLoading) return <div className="p-8 text-center">Loading...</div>;
-    if (!hasPermission('services', 'read')) return <div className="p-8 text-center text-red-500">ليس لديك الصلاحية لعرض هذه الصفحة.</div>;
+        try {
+            if (editingService) {
+                await updateDoc(doc(db, "services", editingService.id), { ...formData, lastModifiedAt: serverTimestamp(), lastModifiedBy: userProfile.nameAr });
+                await logAction(user.uid, userProfile.nameAr, firmId, 'UPDATE', 'Service', formData.serviceName);
+            } else {
+                await addDoc(collection(db, "services"), { ...formData, firmId, createdAt: serverTimestamp(), createdBy: userProfile.nameAr, lastModifiedAt: serverTimestamp(), lastModifiedBy: userProfile.nameAr });
+                await logAction(user.uid, userProfile.nameAr, firmId, 'CREATE', 'Service', formData.serviceName);
+            }
+            queryClient.invalidateQueries({ queryKey: ['services', firmId] });
+            setIsFormOpen(false);
+        } catch (err) {
+            console.error("Error submitting form:", err);
+        } finally {
+            setIsFormLoading(false);
+        }
+    };
+
+    const handleDeleteSelected = async () => {
+        if (!canWrite || !firmId || !user || !userProfile || selectedIds.length === 0) return;
+        if (window.confirm(`Are you sure you want to delete ${selectedIds.length} service(s)?`)) {
+            const batch = writeBatch(db);
+            selectedIds.forEach(id => batch.delete(doc(db, "services", id)));
+            await batch.commit();
+            await logAction(user.uid, userProfile.nameAr, firmId, 'DELETE', 'Service', `${selectedIds.length} service(s)`);
+            setSelectedIds([]);
+            queryClient.invalidateQueries({ queryKey: ['services', firmId] });
+        }
+    };
+    
+    // --- Render Logic ---
+    if (authLoading || !visibleColumnKeys) {
+        return <Box sx={{ display: 'flex', justifyContent: 'center', p: 8 }}><CircularProgress /></Box>;
+    }
+    if (!hasPermission('services', 'read')) {
+        return <Box sx={{ p: 8, textAlign: 'center' }}><Typography color="error">ليس لديك الصلاحية لعرض هذه الصفحة.</Typography></Box>;
+    }
 
     return (
-        <div className="h-full">
-            <div className="bg-white rounded-lg shadow-lg p-6 border border-card-border mb-40">
-                <div className="flex justify-between items-center mb-4 min-h-[40px]">
-                    <div className="flex items-center">
-                        <h2 className="text-xl font-semibold text-primary-dark">الخدمات</h2>
-                        {selectedIds.length > 0 && (
-                            <div className="relative mr-4" ref={optionsRef}>
-                                <button onClick={() => setIsOptionsOpen(p => !p)} className="bg-gray-200 py-2 px-4 rounded-lg flex items-center font-bold text-primary-dark">
-                                    {`(${selectedIds.length}) خيارات`}
-                                </button>
-                                {isOptionsOpen && (
-                                    <div className="absolute top-full right-0 mt-2 w-48 bg-white rounded-md shadow-lg z-20 border">
-                                        <button onClick={openEditModal} disabled={selectedIds.length !== 1 || !canWrite} className="w-full text-right block px-4 py-2 text-sm hover:bg-gray-100 disabled:opacity-50">تعديل</button>
-                                        <button onClick={handleDeleteSelected} disabled={!canWrite} className="w-full text-right block px-4 py-2 text-sm text-red-600 hover:bg-gray-100 disabled:opacity-50">حذف</button>
-                                    </div>
-                                )}
-                            </div>
-                        )}
-                    </div>
-                    <button onClick={openAddNewModal} disabled={!canWrite} className="bg-primary-dark text-white py-2 px-4 rounded-lg font-bold disabled:bg-gray-400">إضافة خدمة جديدة</button>
-                </div>
-                <div className="overflow-x-auto">
-                    <table className="min-w-full bg-white">
-                        <thead className="bg-gray-100">
-                            <tr>
-                                <th className="p-3 w-16 text-center"><input type="checkbox" checked={isAllSelected} onChange={handleSelectAll} disabled={!canWrite}/></th>
-                                <th className="p-3 text-right">كود الخدمة</th>
-                                <th className="p-3 text-right">اسم الخدمة</th>
-                                <th className="p-3 text-right">السعر</th>
-                                <th className="p-3 text-right">تاريخ البدء</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {services.map((service) => (
-                                <tr key={service.id} 
-                                    className={`border-b cursor-pointer ${selectedIds.includes(service.id) ? 'bg-primary-light' : 'hover:bg-gray-50'}`}
-                                    onClick={() => handleRowClick(service.id)}
-                                    onDoubleClick={() => handleDoubleClickEdit(service.id)}
-                                >
-                                    <td className="p-3 w-16 text-center" onClick={(e) => { e.stopPropagation(); handleCheckboxClick(service.id); }}>
-                                        <input type="checkbox" checked={selectedIds.includes(service.id)} readOnly disabled={!canWrite} />
-                                    </td>
-                                    <td className="p-3 font-mono">{service.serviceCode}</td>
-                                    <td className="p-3">{service.serviceName}</td>
-                                    <td className="p-3">{service.price.toLocaleString()}</td>
-                                    <td className="p-3">{service.startDate}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-            
-            <div className={`fixed bottom-0 left-0 z-10 p-4 bg-white/95 backdrop-blur-sm border-t-2 border-primary-dark shadow-[0_-10px_20px_-5px_rgba(0,0,0,0.1)] transition-all duration-300 ease-in-out ${isSidebarOpen ? 'right-64' : 'right-20'} ${selectedService ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
-                {selectedService && (
-                     <div>
-                        <button onClick={() => setSelectedIds([])} className="absolute top-2 left-2 text-gray-500 hover:text-red-600">
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
-                        </button>
-                        <h3 className="text-lg font-semibold text-primary-dark mb-3 border-b pb-2">سجل بيانات الخدمة: {selectedService.serviceName}</h3>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 text-sm">
-                            <div><span className="font-semibold text-gray-600">المدخل:</span><p className="text-gray-800 mt-1">{selectedService.createdBy || '---'}</p></div>
-                            <div><span className="font-semibold text-gray-600">تاريخ الإدخال:</span><p className="text-gray-800 mt-1">{selectedService.createdAt ? `${selectedService.createdAt.toDate().toLocaleString('ar-SA')} ( ${selectedService.createdAt.toDate().toLocaleString('en-GB')} )` : '---'}</p></div>
-                            <div><span className="font-semibold text-gray-600">آخر شخص معدل:</span><p className="text-gray-800 mt-1">{selectedService.lastModifiedBy || '---'}</p></div>
-                            <div><span className="font-semibold text-gray-600">آخر تاريخ تعديل:</span><p className="text-gray-800 mt-1">{selectedService.lastModifiedAt ? `${selectedService.lastModifiedAt.toDate().toLocaleString('ar-SA')} ( ${selectedService.lastModifiedAt.toDate().toLocaleString('en-GB')} )` : '---'}</p></div>
-                        </div>
-                    </div>
-                )}
-            </div>
+        <Box sx={{ p: { xs: 1, sm: 2 }, height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <Box sx={{ height: selectedServiceForDetails ? `calc(100% - ${panelHeight}px)` : '100%', transition: 'height 0.3s ease-in-out', overflow: 'hidden' }}>
+                <ResourceDataTable
+                    resourceName="الخدمات"
+                    resourceSubtitle="قائمة رئيسية بجميع الخدمات التي تقدمها الشركة"
+                    allColumns={allServiceColumns}
+                    visibleColumnKeys={visibleColumnKeys}
+                    onVisibleColumnKeysChange={setVisibleColumnKeys}
+                    onSaveColumnPreferences={handleSaveColumnPreferences}
+                    data={filteredServices}
+                    isLoading={isLoading}
+                    error={error as Error | null}
+                    selectedIds={selectedIds}
+                    onSelectionChange={setSelectedIds}
+                    onRowClick={handleRowClick}
+                    onRowDoubleClick={handleRowDoubleClick}
+                    onAdd={openAddNewModal}
+                    onDelete={handleDeleteSelected}
+                    onExport={() => alert("Export not implemented.")}
+                    canWrite={canWrite}
+                    filterFieldOptions={serviceFieldOptions}
+                    onApplyFilters={setAppliedFilters}
+                    tableDensity={density}
+                    onDensityChange={setDensity}
+                    searchTerm={searchTerm}
+                    onSearchTermChange={setSearchTerm}
+                />
+            </Box>
 
-            {isFormOpen && (
-                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex justify-center items-center z-50 p-4">
-                    <div className="p-8 rounded-2xl shadow-2xl w-full max-w-2xl border bg-white/95" dir="rtl">
-                        <h2 className="text-2xl font-bold text-primary-dark mb-6">{editingService ? 'تعديل خدمة' : 'إضافة خدمة جديدة'}</h2>
-                        <form onSubmit={handleFormSubmit} className="space-y-4">
-                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                <div><label className="block text-sm font-medium text-gray-700">كود الخدمة</label><input value={formData.serviceCode} readOnly className="mt-1 w-full p-2 border rounded-md bg-gray-100" /></div>
-                                <div><label htmlFor="serviceName" className="block text-sm font-medium text-gray-700">اسم الخدمة</label><input id="serviceName" name="serviceName" value={formData.serviceName} onChange={handleInputChange} className="mt-1 w-full p-2 border rounded-md" required /></div>
-                                <div><label htmlFor="price" className="block text-sm font-medium text-gray-700">سعر الخدمة</label><input id="price" name="price" type="number" value={formData.price} onChange={handleInputChange} className="mt-1 w-full p-2 border rounded-md" required /></div>
-                                <div></div>
-                                <div><label htmlFor="startDate" className="block text-sm font-medium text-gray-700">تاريخ بداية الخدمة</label><input id="startDate" name="startDate" type="date" value={formData.startDate} onChange={handleInputChange} className="mt-1 w-full p-2 border rounded-md" required /></div>
-                                <div><label htmlFor="endDate" className="block text-sm font-medium text-gray-700">تاريخ انتهاء الخدمة</label><input id="endDate" name="endDate" type="date" value={formData.endDate} onChange={handleInputChange} className="mt-1 w-full p-2 border rounded-md" /></div>
-                                <div className="md:col-span-2"><label htmlFor="terminationReason" className="block text-sm font-medium text-gray-700">سبب الإنهاء</label><textarea id="terminationReason" name="terminationReason" value={formData.terminationReason} onChange={handleInputChange} rows={3} className="mt-1 w-full p-2 border rounded-md" /></div>
-                            </div>
-                            <div className="flex justify-end space-x-4 space-x-reverse mt-8">
-                                <button type="button" onClick={() => setIsFormOpen(false)} className="m-1 px-6 py-2 border rounded-lg">إلغاء</button>
-                                <button type="submit" className="m-1 px-6 py-2 bg-primary-dark text-white rounded-lg" disabled={isLoading}>{isLoading ? 'جاري الحفظ...' : 'حفظ'}</button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+            {selectedServiceForDetails && (
+                <Paper square elevation={3} sx={{ height: `${panelHeight}px`, flexShrink: 0, p: 2, borderTop: 1, borderColor: 'divider', overflow: 'auto' }}>
+                    <Box sx={{ position: 'relative' }}>
+                        <IconButton onClick={() => setSelectedIds([])} sx={{ position: 'absolute', top: -12, right: -12 }}><CloseIcon /></IconButton>
+                        <Typography variant="h6" fontWeight="bold" color="text.primary" mb={2} borderBottom={1} borderColor="divider" pb={1}>سجل بيانات: {selectedServiceForDetails.serviceName}</Typography>
+                        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' }, gap: '8px 24px', fontSize: '0.875rem' }}>
+                           <Box><Typography component="span" fontWeight="bold" color="text.secondary">المدخل:</Typography> {selectedServiceForDetails.createdBy || '---'}</Box>
+                           <Box><Typography component="span" fontWeight="bold" color="text.secondary">تاريخ الإدخال:</Typography> {selectedServiceForDetails.createdAt?.toDate().toLocaleString('ar-SA') || '---'}</Box>
+                           <Box><Typography component="span" fontWeight="bold" color="text.secondary">آخر معدل:</Typography> {selectedServiceForDetails.lastModifiedBy || '---'}</Box>
+                           <Box><Typography component="span" fontWeight="bold" color="text.secondary">آخر تعديل:</Typography> {selectedServiceForDetails.lastModifiedAt?.toDate().toLocaleString('ar-SA') || '---'}</Box>
+                        </Box>
+                    </Box>
+                </Paper>
             )}
-        </div>
+
+            <Dialog open={isFormOpen} onClose={() => setIsFormOpen(false)} fullWidth maxWidth="md">
+                <DialogTitle>{editingService ? `تعديل خدمة: ${editingService.serviceName}` : 'إضافة خدمة جديدة'}</DialogTitle>
+                <form onSubmit={handleFormSubmit}>
+                    <DialogContent>
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', mx: -1.5, pt: 1 }}>
+                            <Box sx={{ p: 1.5, width: { xs: '100%', sm: '50%' } }}><TextField fullWidth disabled size="small" label="كود الخدمة" name="serviceCode" value={formData.serviceCode} /></Box>
+                            <Box sx={{ p: 1.5, width: { xs: '100%', sm: '50%' } }}><TextField fullWidth required size="small" label="اسم الخدمة" name="serviceName" value={formData.serviceName} onChange={handleInputChange} /></Box>
+                            <Box sx={{ p: 1.5, width: '100%' }}><TextField fullWidth required size="small" label="سعر الخدمة" name="price" type="number" value={formData.price} onChange={handleInputChange} /></Box>
+                            <Box sx={{ p: 1.5, width: { xs: '100%', sm: '50%' } }}><TextField fullWidth required size="small" label="تاريخ بداية الخدمة" name="startDate" type="date" value={formData.startDate} onChange={handleInputChange} InputLabelProps={{ shrink: true }} /></Box>
+                            <Box sx={{ p: 1.5, width: { xs: '100%', sm: '50%' } }}><TextField fullWidth size="small" label="تاريخ انتهاء الخدمة" name="endDate" type="date" value={formData.endDate} onChange={handleInputChange} InputLabelProps={{ shrink: true }} /></Box>
+                            <Box sx={{ p: 1.5, width: '100%' }}><TextField fullWidth multiline rows={3} size="small" label="سبب الإنهاء" name="terminationReason" value={formData.terminationReason} onChange={handleInputChange} /></Box>
+                        </Box>
+                    </DialogContent>
+                    <DialogActions sx={{ p: '16px 24px' }}>
+                        <Button onClick={() => setIsFormOpen(false)} variant="outlined" color="inherit">إلغاء</Button>
+                        <Button type="submit" variant="contained" disabled={isFormLoading}> {isFormLoading ? 'جاري الحفظ...' : 'حفظ'} </Button>
+                    </DialogActions>
+                </form>
+            </Dialog>
+        </Box>
     );
 };
+
 export default ServicesContent;

@@ -1,110 +1,186 @@
 // src/components/AuditLogContent.tsx
-import React, { useState, useEffect } from 'react';
-import { collection, query, where, orderBy, getDocs } from 'firebase/firestore';
+import React, { useState, useMemo, useEffect } from 'react';
+import { collection, query, where, orderBy, getDocs, doc, getDoc, setDoc, Timestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
+import { useQuery } from '@tanstack/react-query';
+
+import { ResourceDataTable, type ColumnDefinition } from './ResourceDataTable';
+import type { FilterRule, FieldOption } from '../types';
+import type { TableDensity } from './DensityMenu';
+
+import { Box, Typography, CircularProgress, Chip } from '@mui/material';
 
 // Defines the structure of a log entry
 interface AuditLog {
     id: string;
-    actorName: string;      // Corresponds to 'المدخل' or 'اخر معدل'
-    actionType: string;
+    actorName: string;
+    actionType: 'CREATE' | 'UPDATE' | 'DELETE' | 'LOGIN' | 'LOGOUT';
     targetType: string;
     targetName: string;
-    timestamp: {
-        toDate: () => Date; // Corresponds to 'تأريخ الإدخال' or 'اخر تأريخ التعديل'
-    };
+    firmId: string;
+    timestamp: Timestamp;
 }
 
+// --- Data Fetching ---
+const fetchLogs = async (firmId: string): Promise<AuditLog[]> => {
+    if (!firmId) throw new Error("Firm ID is required.");
+    
+    const logsQuery = query(
+        collection(db, "audit_logs"),
+        where("firmId", "==", firmId),
+        orderBy("timestamp", "desc")
+    );
+    const snapshot = await getDocs(logsQuery);
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as AuditLog));
+};
+
 const AuditLogContent: React.FC = () => {
-    const { firmId, hasPermission, authLoading } = useAuth();
-    const [logs, setLogs] = useState<AuditLog[]>([]);
-    const [isLoading, setIsLoading] = useState(false);
+    const { user, firmId, hasPermission, authLoading } = useAuth();
 
+    // --- State Management for UI Controls ---
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [searchTerm, setSearchTerm] = useState('');
+    const [appliedFilters, setAppliedFilters] = useState<FilterRule[]>([]);
+    const [density, setDensity] = useState<TableDensity>('compact');
+    const [visibleColumnKeys, setVisibleColumnKeys] = useState<string[] | null>(null);
+
+    // --- Data and Preferences Loading ---
     useEffect(() => {
-        // Don't fetch logs until we know the firmId
-        if (!firmId) return;
+        if (user) {
+            const prefDocRef = doc(db, 'users', user.uid, 'preferences', 'auditLogTable');
+            getDoc(prefDocRef).then(docSnap => {
+                if (docSnap.exists() && docSnap.data().visibleColumns) {
+                    setVisibleColumnKeys(docSnap.data().visibleColumns);
+                } else {
+                    // Default visible columns
+                    setVisibleColumnKeys(['actorName', 'actionType', 'details', 'timestamp']);
+                }
+            });
+        }
+    }, [user]);
 
-        const fetchLogs = async () => {
-            setIsLoading(true);
-            // Create a query to get logs only for the current firm, ordered by most recent
-            const q = query(
-                collection(db, "audit_logs"), 
-                where("firmId", "==", firmId), 
-                orderBy("timestamp", "desc")
-            );
-            try {
-                const snapshot = await getDocs(q);
-                setLogs(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as AuditLog)));
-            } catch (error) {
-                console.error("Error fetching audit logs:", error);
-            } finally {
-                setIsLoading(false);
+    const { data: logs, isLoading, error } = useQuery({
+        queryKey: ['auditLogs', firmId, appliedFilters],
+        // Note: For server-side filtering, appliedFilters would be passed to fetchLogs
+        queryFn: () => fetchLogs(firmId!),
+        enabled: !!firmId,
+    });
+
+    // --- Column and Filter Definitions ---
+    const allAuditLogColumns: ColumnDefinition<AuditLog>[] = useMemo(() => [
+        { key: 'actorName', label: 'المستخدم' },
+        {
+            key: 'actionType',
+            label: 'نوع الإجراء',
+            render: (log: AuditLog) => {
+                const chipProps = {
+                    CREATE: { label: 'إنشاء', color: 'success' },
+                    UPDATE: { label: 'تعديل', color: 'primary' },
+                    DELETE: { label: 'حذف', color: 'error' },
+                    LOGIN: { label: 'تسجيل دخول', color: 'info' },
+                    LOGOUT: { label: 'تسجيل خروج', color: 'warning' }
+                }[log.actionType] || { label: log.actionType, color: 'default' };
+
+                return <Chip label={chipProps.label} color={chipProps.color as any} size="small" />;
             }
-        };
+        },
+        {
+            key: 'details',
+            label: 'البيان والتفاصيل',
+            render: (log: AuditLog) => `"${log.targetType}" على: "${log.targetName}"`
+        },
+        {
+            key: 'timestamp',
+            label: 'التاريخ والوقت',
+            render: (log: AuditLog) => log.timestamp?.toDate().toLocaleString('ar-SA')
+        },
+    ], []);
 
-        fetchLogs();
-    }, [firmId]);
+    const auditLogFieldOptions: FieldOption[] = useMemo(() => [
+        { value: 'actorName', label: 'اسم المستخدم', type: 'string' },
+        { value: 'actionType', label: 'نوع الإجراء', type: 'select', options: ['CREATE', 'UPDATE', 'DELETE', 'LOGIN', 'LOGOUT'] },
+        { value: 'targetType', label: 'نوع البيان', type: 'string' },
+    ], []);
 
-    // Helper to style the action type badge
-    const getActionStyle = (action: string) => {
-        switch (action) {
-            case 'CREATE': return 'bg-green-100 text-green-800';
-            case 'UPDATE': return 'bg-blue-100 text-blue-800';
-            case 'DELETE': return 'bg-red-100 text-red-800';
-            case 'LOGIN': return 'bg-gray-200 text-gray-800';
-            case 'LOGOUT': return 'bg-yellow-100 text-yellow-800';
-            default: return 'bg-gray-100 text-gray-800';
+    const filteredLogs = useMemo(() => {
+        if (!logs) return [];
+        let filteredData = [...logs];
+
+        // Client-side search
+        if (searchTerm) {
+            const lowercasedFilter = searchTerm.toLowerCase();
+            filteredData = filteredData.filter(log =>
+                Object.values(log).some(value =>
+                    String(value).toLowerCase().includes(lowercasedFilter)
+                )
+            );
+        }
+        // Client-side filtering (if not handled by backend)
+        if(appliedFilters.length > 0) {
+             filteredData = filteredData.filter(log => {
+                return appliedFilters.every(filter => {
+                    const logValue = (log as any)[filter.field];
+                    if (filter.operator === '==') return logValue === filter.value;
+                    // Add other operators if needed
+                    return true;
+                });
+            });
+        }
+
+        return filteredData;
+    }, [logs, searchTerm, appliedFilters]);
+    
+    const handleSaveColumnPreferences = async () => {
+        if (user && visibleColumnKeys) {
+            const prefDocRef = doc(db, 'users', user.uid, 'preferences', 'auditLogTable');
+            try {
+                await setDoc(prefDocRef, { visibleColumns: visibleColumnKeys });
+            } catch (error) {
+                console.error("Error saving preferences:", error);
+            }
         }
     };
     
-    // Authorization and loading checks
-    if (authLoading) return <div className="p-8 text-center">Loading...</div>;
+    // --- Render Logic ---
+    if (authLoading || !visibleColumnKeys) {
+        return <Box sx={{ display: 'flex', justifyContent: 'center', p: 8 }}><CircularProgress /></Box>;
+    }
+
     if (!hasPermission('audit_log', 'read')) {
-        return <div className="p-8 text-center text-red-500">ليس لديك الصلاحية لعرض هذه الصفحة.</div>;
+        return <Box sx={{ p: 8, textAlign: 'center' }}><Typography color="error">ليس لديك الصلاحية لعرض هذه الصفحة.</Typography></Box>;
     }
 
     return (
-        <main className="flex-1">
-            <div className="bg-white rounded-lg shadow-lg p-6 border border-card-border">
-                <h2 className="text-xl font-semibold text-primary-dark mb-4">السجل الرقابي (سجل الإجراءات)</h2>
-                {/* This div makes the table scrollable horizontally on small screens */}
-                <div className="overflow-x-auto">
-                    <table className="min-w-full bg-white">
-                        <thead className="bg-gray-100">
-                            <tr>
-                                <th className="text-right py-3 px-4 font-semibold text-sm">المستخدم (المدخل/المعدل)</th>
-                                <th className="text-right py-3 px-4 font-semibold text-sm">نوع الإجراء</th>
-                                <th className="text-right py-3 px-4 font-semibold text-sm">البيان والتفاصيل</th>
-                                <th className="text-right py-3 px-4 font-semibold text-sm">التاريخ والوقت</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {isLoading ? (
-                                <tr><td colSpan={4} className="text-center p-8">جاري تحميل السجلات...</td></tr>
-                            ) : logs.length === 0 ? (
-                                <tr><td colSpan={4} className="text-center p-8 text-gray-500">لا توجد سجلات لعرضها.</td></tr>
-                            ) : logs.map(log => (
-                                <tr key={log.id} className="border-b hover:bg-gray-50">
-                                    <td className="py-3 px-4 font-medium whitespace-nowrap">{log.actorName}</td>
-                                    <td className="py-3 px-4">
-                                        <span className={`px-2 py-1 text-xs font-semibold rounded-full ${getActionStyle(log.actionType)}`}>
-                                            {log.actionType}
-                                        </span>
-                                    </td>
-                                    <td className="py-3 px-4 text-sm">
-                                        {`قام بـ "${log.actionType}" على ${log.targetType}: "${log.targetName}"`}
-                                    </td>
-                                    <td className="py-3 px-4 text-sm text-gray-500 whitespace-nowrap" dir="ltr">
-                                        {log.timestamp?.toDate().toLocaleString('en-GB')}
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </main>
+        <Box sx={{ p: { xs: 1, sm: 2 }, height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <ResourceDataTable
+                resourceName="السجل الرقابي"
+                resourceSubtitle="عرض جميع الإجراءات والتغييرات التي تمت في النظام"
+                allColumns={allAuditLogColumns}
+                visibleColumnKeys={visibleColumnKeys}
+                onVisibleColumnKeysChange={setVisibleColumnKeys}
+                onSaveColumnPreferences={handleSaveColumnPreferences}
+                data={filteredLogs}
+                isLoading={isLoading}
+                error={error as Error | null}
+                selectedIds={selectedIds}
+                onSelectionChange={setSelectedIds}
+                // --- Disable write/edit actions for this read-only view ---
+                canWrite={false}
+                onAdd={() => {}} // No-op
+                customToolbarActions={<Box />} // Hides the default "Add" button
+                onDelete={() => {}} // No-op
+                onRowDoubleClick={() => {}} // No-op
+                // --- Standard table controls ---
+                filterFieldOptions={auditLogFieldOptions}
+                onApplyFilters={setAppliedFilters}
+                tableDensity={density}
+                onDensityChange={setDensity}
+                searchTerm={searchTerm}
+                onSearchTermChange={setSearchTerm}
+                onExport={() => alert("Export functionality not yet implemented.")}
+            />
+        </Box>
     );
 };
 

@@ -32,6 +32,21 @@ export type Office = Auditable & {
     logoPath?: string;
 };
 
+export type AuditOffice = Auditable & {
+    id: string;
+    officeNameAr: string;
+    officeNameEn: string;
+    auditorName: string;
+    licenseNumber: string;
+    licenseDate: string;
+    commissionRate: number;
+    firmId: string;
+    createdBy?: string;
+    createdAt?: Timestamp;
+    lastModifiedBy?: string;
+    lastModifiedAt?: Timestamp;
+}
+
 export type CrmUser = Auditable & {
     id: string;
     firmId: string;
@@ -42,7 +57,6 @@ export type CrmUser = Auditable & {
     jobTitle?: string;
     startDate?: string;
     endDate?: string;
-    reasonForLeaving?: string;
 };
 
 export type FilterOperator = '==' | '!=' | '>' | '<' | '>=' | '<=' | 'array-contains';
@@ -56,7 +70,7 @@ export type FilterRule = {
 export type FieldOption = {
     value: string;
     label: string;
-    type: 'string' | 'number' | 'date';
+    type: 'string' | 'number' | 'date' | 'select';
 };
 
 export type PaginatedData<T> = {
@@ -64,3 +78,59 @@ export type PaginatedData<T> = {
     lastVisible: any;
     hasMore: boolean;
 };
+
+export type Rep = Auditable & {
+    id: string;
+    firmId: string;
+    nameAr: string;
+    nameEn: string;
+    phone: string;
+    email: string;
+    commission: number;
+};
+
+export type Service = Auditable & {
+    id: string;
+    firmId: string;
+    serviceCode: string;
+    serviceName: string;
+    price: number;
+    startDate: string;
+    endDate: string;
+    terminationReason: string;
+};
+
+export type Permissions = Auditable & {
+    clients: 'write' | 'read' | 'none';
+    users: 'write' | 'read' | 'none';
+    reps: 'write' | 'read' | 'none';
+    offices: 'write' | 'read' | 'none';
+    auditOffices: 'write' | 'read' | 'none';
+    tasks: 'write' | 'read' | 'none';
+    services: 'write' | 'read' | 'none';
+    reports: 'read' | 'none';
+    roles: 'write' | 'read' | 'none';
+    audit_log: 'read' | 'none';
+}
+
+export type Role = Auditable & {
+    id: string;
+    name: string;
+    permissions: Permissions;
+    firmId: string;
+}
+
+export type Task = Auditable & {
+    id: string;
+    firmId: string;
+    title: string;
+    clientId: string;
+    clientName: string;
+    assignedToId: string;
+    dueDate: string;
+    status: 'Pending' | 'Completed';
+    type: 'Arrange Visit' | 'Visit Report' | 'Monthly Report';
+    notes?: string;
+    visitDate?: string;
+    visitNotes?: string;
+}
