@@ -65,7 +65,8 @@ const SignupPage: React.FC = () => {
                 firmName: firmName,
                 subscriptionType: selectedPlan,
                 createdAt: serverTimestamp(),
-                ownerUid: user.uid
+                ownerUid: user.uid,
+                domain: window.location.origin // <-- UPDATED LINE
             });
 
             const roleRef = doc(collection(db, 'roles')); 
@@ -75,7 +76,7 @@ const SignupPage: React.FC = () => {
                 permissions: { 
                     clients: 'write', users: 'write', reps: 'write',
                     offices: 'write', auditOffices: 'write', tasks: 'write',
-                    reports: 'read', roles: 'write',
+                    reports: 'write', roles: 'write',
                     services: 'write', audit_log: 'read',
                 }
             });
@@ -118,7 +119,6 @@ const SignupPage: React.FC = () => {
                     أنت على وشك الاشتراك في الخطة <span className="font-bold">{getPlanDisplayName(selectedPlan)}</span>.
                 </p>
 
-                {/* --- NEWLY ADDED LOGIN LINK --- */}
                 <p className="text-center text-text-dark text-sm mb-6">
                     لديك حساب بالفعل؟ <button type="button" onClick={() => navigate('/login', { replace: true })} className="font-semibold text-primary-medium hover:underline">تسجيل الدخول</button>
                 </p>

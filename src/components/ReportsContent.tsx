@@ -82,6 +82,7 @@ const ReportsContent: React.FC = () => {
                         أدِر تقاريرك المخصصة وقم بإنشاء رؤى جديدة لبياناتك.
                     </Typography>
                 </Box>
+                {hasPermission('reports', 'write') && (
                 <Button
                     variant="contained"
                     startIcon={<AddCircleOutlineIcon />}
@@ -90,6 +91,7 @@ const ReportsContent: React.FC = () => {
                 >
                     إنشاء تقرير مخصص
                 </Button>
+                )}
             </Box>
 
             <Paper variant="outlined" sx={{ mt: 3 }}>

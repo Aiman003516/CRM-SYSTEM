@@ -20,7 +20,7 @@ import SignupPage from './pages/SignupPage';
 import LandingPage from './pages/LandingPage';
 import AdminDashboardContent from './components/AdminDashboardContent';
 import ReportsContent from './components/ReportsContent';
-import ReportBuilder from './components/ReportBuilder';
+import AIReportGenerator from './components/AIReportGenerator'; // <-- UPDATED IMPORT
 import SettingsContent from './components/SettingsContent';
 import ProfileContent from './components/ProfileContent';
 import UsersDataContent from './components/UsersDataContent';
@@ -65,7 +65,7 @@ const AppContent: React.FC = () => {
             <Route path="/dashboard" element={<ProtectedRoute><LayoutProvider><DashboardLayout /></LayoutProvider></ProtectedRoute>}>
                 <Route index element={<AdminDashboardContent />} />
                 <Route path="reports" element={<ReportsContent />} />
-                <Route path="reports/new" element={<ReportBuilder />} />
+                <Route path="reports/new" element={<AIReportGenerator />} /> {/* <-- UPDATED ROUTE */}
                 <Route path="report-marketplace" element={<ReportMarketplace />} /> 
                 <Route path="settings" element={<SettingsContent />} />
                 <Route path="profile" element={<ProfileContent />} />

@@ -108,7 +108,7 @@ export type Permissions = Auditable & {
     auditOffices: 'write' | 'read' | 'none';
     tasks: 'write' | 'read' | 'none';
     services: 'write' | 'read' | 'none';
-    reports: 'read' | 'none';
+    reports: 'write' | 'read' | 'none';
     roles: 'write' | 'read' | 'none';
     audit_log: 'read' | 'none';
 }

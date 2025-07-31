@@ -4,7 +4,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
 import { useLayout } from '../context/LayoutContext';
-import { Box, useTheme } from '@mui/material';
+import { Box, useTheme, Container } from '@mui/material'; // Import Container
 
 const DashboardLayout: React.FC = () => {
     const { setIsSidebarOpen } = useLayout();
@@ -20,7 +20,6 @@ const DashboardLayout: React.FC = () => {
 
     return (
         <Box 
-            className="dashboard-layout"
             sx={{ 
                 display: 'flex', 
                 height: '100vh', 
@@ -52,13 +51,15 @@ const DashboardLayout: React.FC = () => {
                     component="main"
                     sx={{
                         flexGrow: 1,
-                        p: { xs: 2, sm: 3 },
                         overflowY: 'auto',
                         position: 'relative',
                         zIndex: 1,
                     }}
                 >
-                    <Outlet />
+                    {/* The Container now has its padding removed */}
+                    <Container maxWidth={false} sx={{ p: 0, height: '100%' }}>
+                        <Outlet />
+                    </Container>
                 </Box>
             </Box>
         </Box>
