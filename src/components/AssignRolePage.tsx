@@ -5,7 +5,7 @@ import { collection, doc, getDoc, getDocs, updateDoc, query, where } from 'fireb
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { logAction } from '../utils/logHelper';
-import type { Role } from './RolesManagementContent';
+import type { Role } from '../types'; // <-- CORRECTED IMPORT
 
 interface CrmUser {
     id: string;

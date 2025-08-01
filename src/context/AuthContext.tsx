@@ -3,7 +3,7 @@ import React, { createContext, useContext, useState, useEffect, type ReactNode, 
 import { onAuthStateChanged, type User, signOut, type Auth } from 'firebase/auth';
 import { Firestore, doc, getDoc, collection, query, where, onSnapshot, writeBatch, orderBy, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import type { Permissions } from '../components/RolesManagementContent';
+import type { Permissions } from '../types'; // <-- CORRECTED IMPORT PATH
 
 interface UserProfile {
     role: string;

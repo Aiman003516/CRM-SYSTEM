@@ -20,7 +20,8 @@ import SignupPage from './pages/SignupPage';
 import LandingPage from './pages/LandingPage';
 import AdminDashboardContent from './components/AdminDashboardContent';
 import ReportsContent from './components/ReportsContent';
-import AIReportGenerator from './components/AIReportGenerator'; // <-- UPDATED IMPORT
+// import AIReportGenerator from './components/AIReportGenerator'; // <-- REMOVED OLD IMPORT
+import ReportEditor from './components/ReportEditor'; // <-- ADDED NEW IMPORT (File to be created)
 import SettingsContent from './components/SettingsContent';
 import ProfileContent from './components/ProfileContent';
 import UsersDataContent from './components/UsersDataContent';
@@ -65,8 +66,9 @@ const AppContent: React.FC = () => {
             <Route path="/dashboard" element={<ProtectedRoute><LayoutProvider><DashboardLayout /></LayoutProvider></ProtectedRoute>}>
                 <Route index element={<AdminDashboardContent />} />
                 <Route path="reports" element={<ReportsContent />} />
-                <Route path="reports/new" element={<AIReportGenerator />} /> {/* <-- UPDATED ROUTE */}
-                <Route path="report-marketplace" element={<ReportMarketplace />} /> 
+                {/* <Route path="reports/new" element={<AIReportGenerator />} /> */} {/* <-- REMOVED OLD ROUTE */}
+                <Route path="reports/edit/:reportId" element={<ReportEditor />} /> {/* <-- ADDED NEW ROUTE for editor */}
+                <Route path="report-marketplace" element={<ReportMarketplace />} />
                 <Route path="settings" element={<SettingsContent />} />
                 <Route path="profile" element={<ProfileContent />} />
                 <Route path="users" element={<UsersDataContent />} />

@@ -57,6 +57,7 @@ export type CrmUser = Auditable & {
     jobTitle?: string;
     startDate?: string;
     endDate?: string;
+    reasonForLeaving?: string; // <-- ADDED THIS LINE
 };
 
 export type FilterOperator = '==' | '!=' | '>' | '<' | '>=' | '<=' | 'array-contains';
@@ -71,6 +72,7 @@ export type FieldOption = {
     value: string;
     label: string;
     type: 'string' | 'number' | 'date' | 'select';
+    options?: string[];
 };
 
 export type PaginatedData<T> = {
@@ -100,7 +102,7 @@ export type Service = Auditable & {
     terminationReason: string;
 };
 
-export type Permissions = Auditable & {
+export type Permissions = { // <-- CHANGED from Auditable & to just an object type
     clients: 'write' | 'read' | 'none';
     users: 'write' | 'read' | 'none';
     reps: 'write' | 'read' | 'none';

@@ -6,49 +6,22 @@ import * as logger from "firebase-functions/logger";
 import * as admin from "firebase-admin";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import cors from "cors";
+import Decimal from 'decimal.js';
 
 const db = admin.firestore();
 
-// --- CORS Configuration ---
-const corsHandler = cors({
-  origin: async (origin, callback) => {
-    if (!origin) {
-      callback(null, true);
-      return;
-    }
-    
-    const allowedOrigins = [
-        "http://localhost:5173",
-        "https://crm-c-6d7ef.web.app"
-    ];
+// --- Define Allowed Origins ---
+const allowedOrigins = [ "http://localhost:5173", "https://crm-c-6d7ef.web.app" ];
 
-    if (allowedOrigins.includes(origin)) {
-      callback(null, true);
-      return;
-    }
-
-    try {
-      const snapshot = await db.collection('firms').where('domain', '==', origin).limit(1).get();
-      if (!snapshot.empty) {
-        callback(null, true);
-      } else {
-        callback(new Error("Not allowed by CORS"));
-      }
-    } catch (error) {
-      logger.error("CORS check failed:", error);
-      callback(new Error("Not allowed by CORS"));
-    }
-  },
-});
+// --- UPDATED: Simpler CORS configuration for onRequest functions ---
+const corsHandler = cors({ origin: allowedOrigins });
 
 // Initialize Gemini AI client
 let genAI: GoogleGenerativeAI;
 try {
-  // Use process.env to access the secret mounted by the 'secrets' option in the function definition
   if (process.env.GEMINI_KEY) {
     genAI = new GoogleGenerativeAI(process.env.GEMINI_KEY);
   } else {
-    // This log will appear at runtime if the secret isn't loaded, not during deployment
     logger.error("GEMINI_KEY secret not found in environment variables.");
   }
 } catch (e) {
@@ -84,7 +57,7 @@ export const generateTemplateEmbedding = onDocumentCreated({
 });
 
 export const findSimilarTemplates = onCall({ 
-  cors: true,
+  cors: allowedOrigins,
   secrets: ["GEMINI_KEY"],
 }, async (request) => {
   if (!request.data.query) {
@@ -128,96 +101,135 @@ export const findSimilarTemplates = onCall({
 
 
 // ===================================================================
-// AI-POWERED NATURAL LANGUAGE REPORT BUILDER (The "Brain")
+// AI-POWERED NATURAL LANGUAGE REPORT BUILDER
 // ===================================================================
-export const interpretReportRequest = onRequest({
+export const interpretReportRequest = onCall({
     secrets: ["GEMINI_KEY"],
-}, async (request, response) => {
-  corsHandler(request, response, async () => {
-    try {
-      if (!genAI) {
-          logger.error("Generative AI client not initialized.");
-          response.status(500).send({ error: { message: "AI service is not configured." } });
-          return;
-      }
-      const idToken = request.headers.authorization?.split("Bearer ")[1];
-      if (!idToken) {
-          response.status(401).send({ error: { message: "Unauthorized" } });
-          return;
-      }
-      await admin.auth().verifyIdToken(idToken);
-      
-      const userPrompt = request.body.data.prompt;
-      if (!userPrompt) {
-          response.status(400).send({ error: { message: "A 'prompt' string is required." }});
-          return;
-      }
-
-      const systemPrompt = `
-        You are a data analysis assistant for a CRM system. Your task is to convert a user's natural language request into a structured JSON object that our backend can execute.
-
-        **JSON Output Structure:**
-        You MUST respond with ONLY a valid JSON object with the following structure:
-        {
-          "dataSource": "string",
-          "filters": [{ "field": "string", "operator": "string", "value": "any" }],
-          "groupBy": ["string"],
-          "columns": [
-            {
-              "header": "string",
-              "sourceField": "string",
-              "calculation": {
-                "function": "COUNT" | "SUM" | "AVG",
-                "field": "string",
-                "customLogic": "string"
-              }
-            }
-          ],
-          "visualization": "table" | "bar_chart" | "pie_chart"
-        }
-
-        **Constraint Rules & Available Data:**
-        1.  **dataSource:** MUST be one of: "clients", "tasks", "users", "reps", "services".
-        2.  **groupBy:** This is an array of fields to group the data by.
-        3.  **columns:** This is an array defining each column in the report.
-            - If the column is just a display of the grouped field, use "sourceField".
-            - If the column is a calculation, use the "calculation" object.
-        4.  **Fields:** You can only use the fields listed below for their respective dataSource.
-            * **clients:** nameAr, nameEn, city, officeId, legalEntity, contractType, startDate, endDate, status, totalSales, totalRefunds
-            * **tasks:** title, clientId, clientName, assignedToId, dueDate, status, type
-            * **users:** nameAr, nameEn, status, jobTitle, startDate
-            * **reps:** nameAr, nameEn, phone, email, commission
-            * **services:** serviceCode, serviceName, price, startDate, endDate
-        5. **Custom Logic:** For calculations between fields, use "customLogic" (e.g., "totalSales - totalRefunds").
-
-        **Example Request:** "Create a report showing total sales, total refunds, and net income (sales - refunds) for each city"
-        **Example Response:**
-        {
-          "dataSource": "clients",
-          "filters": [],
-          "groupBy": ["city"],
-          "columns": [
-            { "header": "City", "sourceField": "city" },
-            { "header": "Total Sales", "calculation": { "function": "SUM", "field": "totalSales" } },
-            { "header": "Total Refunds", "calculation": { "function": "SUM", "field": "totalRefunds" } },
-            { "header": "Net Income", "calculation": { "customLogic": "totalSales - totalRefunds" } }
-          ],
-          "visualization": "table"
-        }
-      `;
-
-      const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash", systemInstruction: systemPrompt });
-      const result = await model.generateContent(userPrompt);
-      const responseText = result.response.text();
-      const jsonResponse = responseText.replace(/```json/g, "").replace(/```/g, "").trim();
-      
-      response.status(200).send({ data: JSON.parse(jsonResponse) });
-
-    } catch (error) {
-      logger.error("Error in interpretReportRequest:", error);
-      response.status(500).send({ error: { message: "Failed to interpret the report request." } });
+    cors: allowedOrigins,
+}, async (request) => {
+    if (!genAI) {
+        logger.error("Generative AI client not initialized.");
+        throw new HttpsError("internal", "AI service is not configured.");
     }
-  });
+    const userPrompt = request.data.prompt;
+    if (!userPrompt) {
+        throw new HttpsError("invalid-argument", "A 'prompt' string is required.");
+    }
+
+    const systemPrompt = `
+      You are a helpful assistant. A user will provide a description of a report they want to build.
+      Your task is to analyze the text and extract two things:
+      1. A concise, descriptive name for the report.
+      2. A list of suggested column headers based on the user's description.
+
+      You MUST respond with ONLY a valid JSON object with the following structure:
+      {
+        "reportName": "string",
+        "suggestedColumns": ["string"]
+      }
+
+      Example User Prompt: "I need a report showing the total sales and total refunds for each city to calculate the net income."
+      Example JSON Response:
+      {
+        "reportName": "Net Income by City",
+        "suggestedColumns": ["City", "Total Sales", "Total Refunds", "Net Income"]
+      }
+    `;
+    
+    try {
+        const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash", systemInstruction: systemPrompt });
+        const result = await model.generateContent(userPrompt);
+        const responseText = result.response.text();
+        const jsonResponse = responseText.replace(/```json/g, "").replace(/```/g, "").trim();
+        
+        return JSON.parse(jsonResponse);
+    } catch (error) {
+        logger.error("Error in interpretReportRequest:", error);
+        throw new HttpsError("internal", "Failed to interpret the report request.");
+    }
+});
+
+export const buildReportDefinitionFromEditor = onCall({
+    secrets: ["GEMINI_KEY"],
+    cors: allowedOrigins,
+}, async (request) => {
+    if (!genAI) {
+        logger.error("Generative AI client not initialized.");
+        throw new HttpsError("internal", "AI service is not configured.");
+    }
+    const editorConfig = request.data.editorConfig;
+    if (!editorConfig || !editorConfig.columns) {
+        throw new HttpsError("invalid-argument", "Valid 'editorConfig' is required.");
+    }
+
+    const systemPrompt = `
+      You are a data analysis expert for a CRM system. Your task is to convert a user's visual report configuration into a precise, executable JSON object.
+
+      **INPUT:** You will receive a JSON object from our Report Editor. It contains a list of columns. Each column has a header and a 'logic' object describing its source.
+        - A 'logic.type' of 'direct' means the data comes from a database field. You must determine the most likely 'dataSource' for the whole report based on the fields used. If multiple dataSources are implied, choose the most prominent one.
+        - A 'logic.type' of 'formula' means it's a calculation based on other column headers.
+
+      **OUTPUT:** You MUST respond with ONLY a valid JSON object with the following structure:
+      {
+        "dataSource": "string",
+        "filters": [],
+        "groupBy": ["string"],
+        "columns": [
+          {
+            "header": "string",
+            "sourceField": "string",
+            "calculation": { "function": "COUNT" | "SUM" | "AVG", "field": "string" },
+            "customLogic": "string"
+          }
+        ],
+        "visualization": "table"
+      }
+
+      **Constraint Rules & Available Data:**
+      1.  **dataSource:** MUST be one of: "clients", "tasks", "users", "reps", "services".
+      2.  **groupBy:** For any column that is a 'direct' field without an aggregation (like SUM or AVG), its 'sourceField' must be included in the 'groupBy' array.
+      3.  **customLogic:** For formula columns, translate the formula into a string using the *database field names* that correspond to the headers in the formula (e.g., "[Total Sales] - [Total Refunds]" becomes "totalSales - totalRefunds").
+      4.  **Available Fields:**
+          * **clients:** nameAr, nameEn, city, officeId, legalEntity, contractType, startDate, endDate, status, totalSales, totalRefunds
+          * **tasks:** title, clientId, clientName, assignedToId, dueDate, status, type
+          * **users:** nameAr, nameEn, status, jobTitle, startDate
+          * **reps:** nameAr, nameEn, phone, email, commission
+          * **services:** serviceCode, serviceName, price, startDate, endDate
+
+      **Example Input:**
+      {
+        "columns": [
+          { "header": "City", "logic": { "type": "direct", "dataSource": "clients", "field": "city", "aggregation": "NONE" } },
+          { "header": "Total Sales", "logic": { "type": "direct", "dataSource": "clients", "field": "totalSales", "aggregation": "SUM" } },
+          { "header": "Net Income", "logic": { "type": "formula", "formula": "[Total Sales] - [Total Refunds]" } }
+        ]
+      }
+
+      **Example Response:**
+      {
+        "dataSource": "clients",
+        "filters": [],
+        "groupBy": ["city"],
+        "columns": [
+          { "header": "City", "sourceField": "city" },
+          { "header": "Total Sales", "calculation": { "function": "SUM", "field": "totalSales" } },
+          { "header": "Net Income", "calculation": { "customLogic": "totalSales - totalRefunds" } }
+        ],
+        "visualization": "table"
+      }
+    `;
+    
+    try {
+        const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash", systemInstruction: systemPrompt });
+        const result = await model.generateContent(JSON.stringify(editorConfig));
+        const responseText = result.response.text();
+        const jsonResponse = responseText.replace(/```json/g, "").replace(/```/g, "").trim();
+        
+        return JSON.parse(jsonResponse);
+    } catch (error) {
+        logger.error("Error in buildReportDefinitionFromEditor:", error);
+        throw new HttpsError("internal", "Failed to build the report definition.");
+    }
 });
 
 
@@ -226,8 +238,8 @@ export const interpretReportRequest = onRequest({
 // ===================================================================
 export const generateCustomReport = onRequest({
     secrets: ["GEMINI_KEY"],
-}, async (request, response) => {
-  corsHandler(request, response, async () => {
+}, (request, response) => { // <-- UPDATED: Simplified function signature
+  corsHandler(request, response, async () => { // <-- UPDATED: corsHandler now wraps the entire logic
     try {
         const idToken = request.headers.authorization?.split("Bearer ")[1];
         if (!idToken) {
@@ -282,7 +294,7 @@ export const generateCustomReport = onRequest({
                 });
                 columns.forEach((col: any) => {
                     if (col.calculation) {
-                        groups[groupKey][col.header] = 0;
+                        groups[groupKey][col.header] = new Decimal(0);
                     }
                 });
                 groups[groupKey]["_count"] = 0;
@@ -293,21 +305,24 @@ export const generateCustomReport = onRequest({
             columns.forEach((col: any) => {
                 if (!col.calculation) return;
                 const { calculation } = col;
+
                 if (calculation.customLogic) {
                     const logicParts = calculation.customLogic.split(" ").map((p: string) => p.trim());
                     if (logicParts.length === 3) {
                         const [fieldA, operator, fieldB] = logicParts;
-                        const valueA = Number(item[fieldA]) || 0;
-                        const valueB = Number(item[fieldB]) || 0;
-                        let result = 0;
-                        if (operator === "-") result = valueA - valueB;
-                        else if (operator === "+") result = valueA + valueB;
-                        else if (operator === "*") result = valueA * valueB;
-                        else if (operator === "/" && valueB !== 0) result = valueA / valueB;
-                        groups[groupKey][col.header] += result;
+                        const decimalA = new Decimal(item[fieldA] || 0);
+                        const decimalB = new Decimal(item[fieldB] || 0);
+                        let result = new Decimal(0);
+                        if (operator === "-") result = decimalA.minus(decimalB);
+                        else if (operator === "+") result = decimalA.plus(decimalB);
+                        else if (operator === "*") result = decimalA.times(decimalB);
+                        else if (operator === "/" && !decimalB.isZero()) result = decimalA.dividedBy(decimalB);
+                        
+                        groups[groupKey][col.header] = groups[groupKey][col.header].plus(result);
                     }
                 } else if (calculation.function === "SUM") {
-                    groups[groupKey][col.header] += Number(item[calculation.field]) || 0;
+                    const value = new Decimal(item[calculation.field] || 0);
+                    groups[groupKey][col.header] = groups[groupKey][col.header].plus(value);
                 }
             });
         }
@@ -316,11 +331,17 @@ export const generateCustomReport = onRequest({
         aggregatedData.forEach((group) => {
             columns.forEach((col: any) => {
                 if (col.calculation?.function === "AVG") {
-                    group[col.header] = group["_count"] > 0 ? group[col.header] / group["_count"] : 0;
+                    const total = group[col.header];
+                    group[col.header] = group["_count"] > 0 ? total.dividedBy(group["_count"]) : new Decimal(0);
                 } else if (col.calculation?.function === "COUNT") {
-                    group[col.header] = group["_count"];
+                    group[col.header] = new Decimal(group["_count"]);
                 }
             });
+            Object.keys(group).forEach(key => {
+                if (group[key] instanceof Decimal) {
+                    group[key] = group[key].toString();
+                }
+            })
             delete group["_count"];
         });
 

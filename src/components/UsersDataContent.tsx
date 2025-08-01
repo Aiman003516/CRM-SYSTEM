@@ -8,9 +8,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { logAction } from '../utils/logHelper';
 
 import { ResourceDataTable } from './ResourceDataTable';
-import type { CrmUser, FilterRule, FieldOption } from '../types';
+import type { CrmUser, FilterRule, FieldOption, Role } from '../types'; // <-- CORRECTED IMPORT
 import type { ColumnDefinition } from './ResourceDataTable';
-import type { Role } from './RolesManagementContent';
 import type { TableDensity } from './DensityMenu';
 
 import { 
