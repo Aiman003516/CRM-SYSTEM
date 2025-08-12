@@ -5,9 +5,25 @@ import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
 import { doc, writeBatch, serverTimestamp, collection } from 'firebase/firestore';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
+// --- MUI Imports ---
+import {
+    Container,
+    Box,
+    Paper,
+    Typography,
+    TextField,
+    FormControlLabel,
+    Checkbox,
+    Link as MuiLink,
+    Alert,
+    useTheme
+} from '@mui/material';
+import { LoadingButton } from '@mui/lab';
+
 const SignupPage: React.FC = () => {
     const { auth, db } = useAuth();
     const navigate = useNavigate();
+    const theme = useTheme();
     const [searchParams] = useSearchParams();
 
     // State for the form fields
@@ -24,7 +40,6 @@ const SignupPage: React.FC = () => {
     // State to hold the selected plan from the URL
     const [selectedPlan, setSelectedPlan] = useState('basic');
 
-    // useEffect to read the plan from the URL when the component loads
     useEffect(() => {
         const planFromUrl = searchParams.get('plan');
         if (planFromUrl && ['basic', 'pro', 'premium'].includes(planFromUrl)) {
@@ -38,20 +53,19 @@ const SignupPage: React.FC = () => {
         setError(null);
 
         if (!firmName.trim()) {
-            setError('يرجى إدخال اسم الشركة.');
+            setError('Firm name is required.');
             return;
         }
         if (password !== confirmPassword) {
-            setError('كلمة المرور وتأكيد كلمة المرور غير متطابقتين.');
+            setError('Passwords do not match.');
             return;
         }
         if (!agreeTerms) {
-            setError('يجب الموافقة على شروط الخدمة.');
+            setError('You must agree to the terms of service.');
             return;
         }
 
         setLoading(true);
-        console.log(`Starting firm signup process for plan: ${selectedPlan}`);
 
         try {
             const userCredential = await createUserWithEmailAndPassword(auth, email, password);
@@ -66,7 +80,7 @@ const SignupPage: React.FC = () => {
                 subscriptionType: selectedPlan,
                 createdAt: serverTimestamp(),
                 ownerUid: user.uid,
-                domain: window.location.origin // <-- UPDATED LINE
+                domain: window.location.origin
             });
 
             const roleRef = doc(collection(db, 'roles')); 
@@ -93,12 +107,9 @@ const SignupPage: React.FC = () => {
             });
 
             await batch.commit();
-            console.log("Batch committed successfully!");
-
             navigate('/dashboard');
 
         } catch (err: any) {
-            console.error("ERROR during signup process:", err);
             setError(`An error occurred: ${err.message}`);
         } finally {
             setLoading(false);
@@ -112,54 +123,85 @@ const SignupPage: React.FC = () => {
     };
 
     return (
-        <div className="bg-primary-light flex items-center justify-center min-h-screen p-4 font-tajawal">
-            <div className="bg-white p-8 rounded-lg shadow-lg w-full max-w-lg text-right">
-                <h2 className="text-3xl font-bold text-center text-primary-dark mb-1">إنشاء حساب شركة جديد</h2>
-                <p className="text-center text-lg text-primary-medium mb-2">
-                    أنت على وشك الاشتراك في الخطة <span className="font-bold">{getPlanDisplayName(selectedPlan)}</span>.
-                </p>
+        <Box
+            sx={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                minHeight: '100vh',
+                bgcolor: 'background.default',
+                p: 2,
+            }}
+        >
+            <Container maxWidth="xs">
+                <Paper
+                    elevation={3}
+                    sx={{
+                        p: { xs: 3, sm: 4 },
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        textAlign: 'center', // Centering all text
+                    }}
+                >
+                    <Typography component="h1" variant="h5" fontWeight="bold" color="text.primary"> {/* <-- UPDATED: Font size changed to h5 */}
+                        إنشاء حساب شركة جديد
+                    </Typography>
+                    <Typography color="text.primary" sx={{ mt: 1 }}>
+                        أنت على وشك الاشتراك في الخطة <Typography component="span" fontWeight="bold">{getPlanDisplayName(selectedPlan)}</Typography>.
+                    </Typography>
+                     <Typography color="text.primary" sx={{ mt: 1 }}>
+                        لديك حساب بالفعل؟{' '}
+                        <MuiLink
+                            component="button"
+                            variant="body2"
+                            onClick={() => navigate('/login')}
+                            sx={{ fontWeight: 500 }}
+                        >
+                            تسجيل الدخول
+                        </MuiLink>
+                    </Typography>
+                    <Box component="form" onSubmit={handleFirmSignup} sx={{ mt: 3, width: '100%' }}>
+                        <TextField required InputLabelProps={{ required: false }} margin="dense" size="small" fullWidth label="اسم الشركة" name="firmName" value={firmName} onChange={(e) => setFirmName(e.target.value)} />
+                        <TextField required InputLabelProps={{ required: false }} margin="dense" size="small" fullWidth label="الاسم (عربي)" name="nameAr" value={nameAr} onChange={(e) => setNameAr(e.target.value)} />
+                        <TextField required InputLabelProps={{ required: false }} margin="dense" size="small" fullWidth label="الاسم (انجليزي)" name="nameEn" value={nameEn} onChange={(e) => setNameEn(e.target.value)} />
+                        <TextField required InputLabelProps={{ required: false }} margin="dense" size="small" fullWidth label="البريد الإلكتروني" name="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+                        <TextField required InputLabelProps={{ required: false }} margin="dense" size="small" fullWidth label="كلمة المرور" name="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                        <TextField required InputLabelProps={{ required: false }} margin="dense" size="small" fullWidth label="تأكيد كلمة المرور" name="confirmPassword" type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+                        
+                        <FormControlLabel
+                            control={<Checkbox value={agreeTerms} onChange={(e) => setAgreeTerms(e.target.checked)} color="primary" size="small" />}
+                            label={
+                                <Typography variant="body2">
+                                    أوافق على <MuiLink href="#">شروط الخدمة</MuiLink>
+                                </Typography>
+                            }
+                            sx={{ mt: 1 }}
+                        />
 
-                <p className="text-center text-text-dark text-sm mb-6">
-                    لديك حساب بالفعل؟ <button type="button" onClick={() => navigate('/login', { replace: true })} className="font-semibold text-primary-medium hover:underline">تسجيل الدخول</button>
-                </p>
-
-                <form onSubmit={handleFirmSignup} className="space-y-4">
-                    <div>
-                        <label htmlFor="firmName" className="block text-text-dark font-medium mb-2">اسم الشركة</label>
-                        <input type="text" id="firmName" value={firmName} onChange={(e) => setFirmName(e.target.value)} required className="w-full p-3 border rounded-md" />
-                    </div>
-                    <div>
-                        <label htmlFor="nameAr" className="block text-text-dark font-medium mb-2">الاسم (عربي)</label>
-                        <input type="text" id="nameAr" value={nameAr} onChange={(e) => setNameAr(e.target.value)} required className="w-full p-3 border rounded-md" />
-                    </div>
-                    <div>
-                        <label htmlFor="nameEn" className="block text-text-dark font-medium mb-2">الاسم (انجليزي)</label>
-                        <input type="text" id="nameEn" value={nameEn} onChange={(e) => setNameEn(e.target.value)} required className="w-full p-3 border rounded-md" />
-                    </div>
-                    <div>
-                        <label htmlFor="email" className="block text-text-dark font-medium mb-2">البريد الإلكتروني</label>
-                        <input type="email" id="email" value={email} onChange={(e) => setEmail(e.target.value)} required className="w-full p-3 border rounded-md" />
-                    </div>
-                    <div>
-                        <label htmlFor="password" className="block text-text-dark font-medium mb-2">كلمة المرور</label>
-                        <input type="password" id="password" value={password} onChange={(e) => setPassword(e.target.value)} required className="w-full p-3 border rounded-md" />
-                    </div>
-                    <div>
-                        <label htmlFor="confirmPassword" className="block text-text-dark font-medium mb-2">تأكيد كلمة المرور</label>
-                        <input type="password" id="confirmPassword" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required className="w-full p-3 border rounded-md" />
-                    </div>
-                    <div className="flex items-center">
-                        <input type="checkbox" id="agreeTerms" checked={agreeTerms} onChange={(e) => setAgreeTerms(e.target.checked)} required className="ml-2" />
-                        <label htmlFor="agreeTerms" className="text-text-dark text-sm">أوافق على <a href="#" className="text-primary-medium hover:underline">شروط الخدمة</a></label>
-                    </div>
-                    {error && <p className="text-red-500 text-sm text-center">{error}</p>}
-                    <button type="submit" className="w-full bg-primary-medium text-text-light font-bold py-3 rounded-md" disabled={loading}>
-                        {loading ? 'جاري إنشاء الحساب...' : 'إنشاء حساب الشركة'}
-                    </button>
-                </form>
-
-            </div>
-        </div>
+                        {error && <Alert severity="error" sx={{ width: '100%', mt: 2 }}>{error}</Alert>}
+                        
+                        <LoadingButton
+                            type="submit"
+                            fullWidth
+                            variant="contained"
+                            loading={loading}
+                            sx={{
+                                py: 1.25,
+                                mt: 2,
+                                fontWeight: 'bold',
+                                backgroundColor: theme.palette.primary.main,
+                                '&:hover': {
+                                    backgroundColor: theme.palette.primary.dark,
+                                }
+                            }}
+                        >
+                            إنشاء حساب الشركة
+                        </LoadingButton>
+                    </Box>
+                </Paper>
+            </Container>
+        </Box>
     );
 };
 

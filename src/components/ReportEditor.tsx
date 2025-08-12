@@ -5,20 +5,62 @@ import { doc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
+import { DndContext, closestCenter, type DragEndEvent } from '@dnd-kit/core';
+import { arrayMove, SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 
 // MUI Imports
 import {
     Box, Paper, Typography, TextField, Button, CircularProgress,
     Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
-    IconButton, Divider, Stack, Drawer, FormControl, InputLabel, Select, MenuItem, Alert
+    IconButton, Divider, Stack, Drawer, FormControl, InputLabel, Select, MenuItem, Alert,
+    Dialog, DialogTitle, DialogContent, DialogActions
 } from '@mui/material';
 import { LoadingButton } from '@mui/lab';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import SettingsIcon from '@mui/icons-material/Settings';
 import CloseIcon from '@mui/icons-material/Close';
+import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
 
-// Define types for the editor's state
+interface FieldMapping {
+    value: string;
+    label: string;
+}
+const DATA_SOURCES = ['clients', 'tasks', 'users', 'reps', 'services'];
+const FIELDS_BY_DATASOURCE: { [key: string]: FieldMapping[] } = {
+    clients: [
+        { value: 'nameAr', label: 'اسم العميل (عربي)' },
+        { value: 'nameEn', label: 'الاسم (انجليزي)' },
+        { value: 'city', label: 'المدينة' },
+        { value: 'legalEntity', label: 'الكيان القانوني' },
+        { value: 'contractType', label: 'نوع التعاقد' },
+        { value: 'totalSales', label: 'إجمالي المبيعات' },
+        { value: 'totalRefunds', label: 'إجمالي المرتجعات' }
+    ],
+    tasks: [
+        { value: 'title', label: 'عنوان المهمة' },
+        { value: 'status', label: 'الحالة' },
+        { value: 'type', label: 'النوع' },
+        { value: 'dueDate', label: 'تاريخ الاستحقاق' }
+    ],
+    users: [
+        { value: 'nameAr', label: 'اسم المستخدم (عربي)' },
+        { value: 'nameEn', label: 'اسم المستخدم (انجليزي)' },
+        { value: 'status', label: 'الحالة' },
+        { value: 'jobTitle', label: 'المسمى الوظيفي' }
+    ],
+    reps: [
+        { value: 'nameAr', label: 'اسم المندوب (عربي)' },
+        { value: 'nameEn', label: 'اسم المندوب (انجليزي)' },
+        { value: 'commission', label: 'العمولة' }
+    ],
+    services: [
+        { value: 'serviceName', label: 'اسم الخدمة' },
+        { value: 'price', label: 'السعر' }
+    ],
+};
+
 interface ReportColumn {
     id: string;
     header: string;
@@ -36,20 +78,36 @@ interface ReportData {
     description: string;
     status: 'draft' | 'completed';
     columns: ReportColumn[];
-    executableDefinition?: any; // To store the result from the AI translator
+    executableDefinition?: any;
 }
 
 interface ReportResult {
     [key: string]: string | number;
 }
 
-const DATA_SOURCES = ['clients', 'tasks', 'users', 'reps', 'services'];
-const FIELDS_BY_DATASOURCE: { [key: string]: string[] } = {
-    clients: ['nameAr', 'nameEn', 'city', 'legalEntity', 'contractType', 'totalSales', 'totalRefunds'],
-    tasks: ['title', 'status', 'type', 'dueDate'],
-    users: ['nameAr', 'nameEn', 'status', 'jobTitle'],
-    reps: ['nameAr', 'nameEn', 'commission'],
-    services: ['serviceName', 'price'],
+const DraggableHeaderCell: React.FC<{ column: ReportColumn; onConfigure: (col: ReportColumn) => void }> = ({ column, onConfigure }) => {
+    const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: column.id });
+    const style = {
+        transform: CSS.Transform.toString(transform),
+        transition,
+        fontWeight: 'bold',
+        py: 0.5,
+        cursor: 'grab',
+        touchAction: 'none',
+        opacity: isDragging ? 0.5 : 1,
+    };
+
+    return (
+        <TableCell ref={setNodeRef} style={style} align="center" sx={{ border: '1px solid #eee' }}>
+            <Stack direction="row" alignItems="center" justifyContent="center" spacing={1} {...attributes} {...listeners}>
+                <DragIndicatorIcon sx={{ fontSize: '1.2rem', color: 'text.secondary', cursor: 'grab' }} />
+                <Typography variant="body2" noWrap>{column.header}</Typography>
+                <IconButton size="small" onClick={(e) => { e.stopPropagation(); onConfigure(column); }}>
+                    <SettingsIcon sx={{ fontSize: '1rem' }} />
+                </IconButton>
+            </Stack>
+        </TableCell>
+    );
 };
 
 
@@ -58,20 +116,18 @@ const ReportEditor: React.FC = () => {
     const navigate = useNavigate();
     const { user, hasPermission } = useAuth();
 
-    // Component State
     const [reportData, setReportData] = useState<ReportData | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [isConfigDrawerOpen, setConfigDrawerOpen] = useState(false);
     const [selectedColumn, setSelectedColumn] = useState<ReportColumn | null>(null);
     
-    // Action States
     const [isSaving, setIsSaving] = useState(false);
     const [isRunning, setIsRunning] = useState(false);
     const [error, setError] = useState('');
 
-    // Report Results State
     const [reportResults, setReportResults] = useState<ReportResult[]>([]);
     const [reportHeaders, setReportHeaders] = useState<string[]>([]);
+    const [isResultsModalOpen, setIsResultsModalOpen] = useState(false);
 
     useEffect(() => {
         if (!reportId) return;
@@ -79,9 +135,7 @@ const ReportEditor: React.FC = () => {
         const unsubscribe = onSnapshot(docRef, (docSnap) => {
             if (docSnap.exists()) {
                 const data = docSnap.data() as ReportData;
-                if (!data.columns) {
-                    data.columns = [];
-                }
+                if (!data.columns) { data.columns = []; }
                 setReportData(data);
             } else {
                 console.error("Report not found");
@@ -91,6 +145,15 @@ const ReportEditor: React.FC = () => {
         });
         return () => unsubscribe();
     }, [reportId, navigate]);
+    
+    const handleDragEnd = (event: DragEndEvent) => {
+        const { active, over } = event;
+        if (over && active.id !== over.id && reportData) {
+            const oldIndex = reportData.columns.findIndex(c => c.id === active.id);
+            const newIndex = reportData.columns.findIndex(c => c.id === over.id);
+            setReportData(prev => prev ? { ...prev, columns: arrayMove(prev.columns, oldIndex, newIndex) } : null);
+        }
+    };
 
     const handleReportNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (!reportData) return;
@@ -108,7 +171,7 @@ const ReportEditor: React.FC = () => {
     };
     
     const handleOpenConfig = (column: ReportColumn) => {
-        setSelectedColumn(JSON.parse(JSON.stringify(column))); // Deep copy to avoid state mutation issues
+        setSelectedColumn(JSON.parse(JSON.stringify(column)));
         setConfigDrawerOpen(true);
     };
 
@@ -142,7 +205,7 @@ const ReportEditor: React.FC = () => {
                 reportName: reportData.reportName,
                 columns: reportData.columns,
                 status: 'completed',
-                executableDefinition: executableDefinition // Save the executable definition
+                executableDefinition: executableDefinition
             });
 
         } catch (err: any) {
@@ -185,6 +248,11 @@ const ReportEditor: React.FC = () => {
             if (resultsData && resultsData.length > 0) {
                 setReportHeaders(Object.keys(resultsData[0]));
                 setReportResults(resultsData);
+                setIsResultsModalOpen(true);
+            } else {
+                setReportHeaders([]);
+                setReportResults([]);
+                setIsResultsModalOpen(true);
             }
 
         } catch (err: any) {
@@ -195,7 +263,6 @@ const ReportEditor: React.FC = () => {
         }
     };
 
-
     if (isLoading) {
         return <Box sx={{ display: 'flex', justifyContent: 'center', p: 8 }}><CircularProgress /></Box>;
     }
@@ -205,15 +272,14 @@ const ReportEditor: React.FC = () => {
     }
 
     const renderLogicPreview = (col: ReportColumn) => {
-        // --- UPDATED: This logic correctly handles the "NONE" aggregation case ---
         switch (col.logic.type) {
             case 'direct':
-                const aggregationText = col.logic.aggregation && col.logic.aggregation !== 'NONE' 
-                    ? `${col.logic.aggregation}(` 
-                    : '';
-                const fieldText = `${col.logic.dataSource || ''}.${col.logic.field || ''}`;
+                const selectedDataSource = FIELDS_BY_DATASOURCE[col.logic.dataSource || ''] || [];
+                const selectedField = selectedDataSource.find(f => f.value === col.logic.field);
+                const fieldLabel = selectedField ? selectedField.label : (col.logic.field || '');
+                const aggregationText = col.logic.aggregation && col.logic.aggregation !== 'NONE' ? `${col.logic.aggregation}(` : '';
                 const closingText = aggregationText ? ')' : '';
-                return `${aggregationText}${fieldText}${closingText}`;
+                return `${aggregationText}${fieldLabel}${closingText}`;
             case 'formula':
                 return `Formula: ${col.logic.formula}`;
             default:
@@ -239,64 +305,74 @@ const ReportEditor: React.FC = () => {
                 <Divider />
                 {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
             </Paper>
-
-            <TableContainer component={Paper} variant="outlined" sx={{ mt: 2 }}>
-                <Table size="small">
-                    <TableHead sx={{ bgcolor: 'grey.100' }}>
-                        <TableRow>
-                            {reportData.columns.map(col => (
-                                <TableCell key={col.id} align="center" sx={{ fontWeight: 'bold', py: 0.5 }}>
-                                    <Stack direction="row" alignItems="center" justifyContent="center" spacing={1}>
-                                        <Typography variant="body2">{col.header}</Typography>
-                                        <IconButton size="small" onClick={() => handleOpenConfig(col)}>
-                                            <SettingsIcon sx={{ fontSize: '1rem' }} />
-                                        </IconButton>
-                                    </Stack>
-                                </TableCell>
-                            ))}
-                            <TableCell align="center" sx={{ py: 0.5 }}>
-                                <Button size="small" startIcon={<AddIcon />} onClick={handleAddColumn}>
-                                    Add Column
-                                </Button>
-                            </TableCell>
-                        </TableRow>
-                    </TableHead>
-                    <TableBody>
-                        <TableRow>
-                            {reportData.columns.map(col => (
-                                <TableCell key={col.id} align="center">
-                                    <Paper variant="outlined" sx={{ p: 1.5, bgcolor: 'grey.50' }}>
-                                        {renderLogicPreview(col)}
-                                    </Paper>
-                                </TableCell>
-                            ))}
-                            <TableCell />
-                        </TableRow>
-                    </TableBody>
-                </Table>
-            </TableContainer>
-
-            {reportResults.length > 0 && (
-                <Paper variant='outlined' sx={{ mt: 4 }}>
-                    <Typography variant='h6' sx={{ p: 2 }}>Report Results</Typography>
-                    <TableContainer>
-                        <Table>
-                            <TableHead>
+            
+            {/* --- CORRECTED: DndContext and SortableContext now wrap the TableContainer --- */}
+            <DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                <SortableContext items={reportData.columns.map(c => c.id)} strategy={horizontalListSortingStrategy}>
+                    <TableContainer component={Paper} variant="outlined" sx={{ mt: 2 }}>
+                        <Table size="small">
+                            <TableHead sx={{ bgcolor: 'grey.100' }}>
                                 <TableRow>
-                                    {reportHeaders.map(header => <TableCell key={header}>{header}</TableCell>)}
+                                    {/* --- CORRECTED: The map is now directly inside the TableRow --- */}
+                                    {reportData.columns.map(col => (
+                                        <DraggableHeaderCell key={col.id} column={col} onConfigure={handleOpenConfig} />
+                                    ))}
+                                    <TableCell align="center" sx={{ py: 0.5 }}>
+                                        <Button size="small" startIcon={<AddIcon />} onClick={handleAddColumn}>
+                                            Add Column
+                                        </Button>
+                                    </TableCell>
                                 </TableRow>
                             </TableHead>
                             <TableBody>
-                                {reportResults.map((row, index) => (
-                                    <TableRow key={index}>
-                                        {reportHeaders.map(header => <TableCell key={header}>{row[header]}</TableCell>)}
-                                    </TableRow>
-                                ))}
+                                <TableRow>
+                                    {reportData.columns.map(col => (
+                                        <TableCell key={col.id} align="center" sx={{ p: 1, border: '1px solid #eee' }}>
+                                            <Paper elevation={0} sx={{ p: 1.5, bgcolor: 'grey.50', height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                                {renderLogicPreview(col)}
+                                            </Paper>
+                                        </TableCell>
+                                    ))}
+                                    <TableCell />
+                                </TableRow>
                             </TableBody>
                         </Table>
                     </TableContainer>
-                </Paper>
-            )}
+                </SortableContext>
+            </DndContext>
+
+            <Dialog open={isResultsModalOpen} onClose={() => setIsResultsModalOpen(false)} fullWidth maxWidth="lg">
+                <DialogTitle>
+                    <Typography variant="h6" fontWeight="bold">
+                        Report Results: {reportData.reportName}
+                    </Typography>
+                </DialogTitle>
+                <DialogContent>
+                    {reportResults.length > 0 ? (
+                        <TableContainer component={Paper} variant="outlined">
+                            <Table size="small">
+                                <TableHead>
+                                    <TableRow>
+                                        {reportHeaders.map(header => <TableCell key={header} sx={{ fontWeight: 'bold' }}>{header}</TableCell>)}
+                                    </TableRow>
+                                </TableHead>
+                                <TableBody>
+                                    {reportResults.map((row, index) => (
+                                        <TableRow key={index} hover>
+                                            {reportHeaders.map(header => <TableCell key={header}>{row[header]}</TableCell>)}
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </TableContainer>
+                    ) : (
+                        <Typography color="text.secondary" align="center" sx={{p: 4}}>No results found for this report.</Typography>
+                    )}
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setIsResultsModalOpen(false)}>Close</Button>
+                </DialogActions>
+            </Dialog>
 
             <Drawer anchor="right" open={isConfigDrawerOpen} onClose={() => setConfigDrawerOpen(false)}>
                 {selectedColumn && (
@@ -337,7 +413,7 @@ const ReportEditor: React.FC = () => {
                                         <FormControl fullWidth disabled={!selectedColumn.logic.dataSource}>
                                             <InputLabel>Field</InputLabel>
                                             <Select label="Field" value={selectedColumn.logic.field || ''} onChange={(e) => setSelectedColumn({...selectedColumn, logic: {...selectedColumn.logic, field: e.target.value}})}>
-                                                {(FIELDS_BY_DATASOURCE[selectedColumn.logic.dataSource || ''] || []).map(f => <MenuItem key={f} value={f}>{f}</MenuItem>)}
+                                                {(FIELDS_BY_DATASOURCE[selectedColumn.logic.dataSource || ''] || []).map(f => <MenuItem key={f.value} value={f.value}>{f.label}</MenuItem>)}
                                             </Select>
                                         </FormControl>
                                         <FormControl fullWidth>
@@ -355,7 +431,7 @@ const ReportEditor: React.FC = () => {
                              {selectedColumn.logic.type === 'formula' && (
                                  <TextField
                                     label="Formula"
-                                    placeholder="e.g., [Column A] - [Column B]"
+                                    placeholder="e.g., [Total Sales] - [Total Refunds]"
                                     value={selectedColumn.logic.formula || ''}
                                     onChange={(e) => setSelectedColumn({...selectedColumn, logic: {...selectedColumn.logic, formula: e.target.value }})}
                                  />

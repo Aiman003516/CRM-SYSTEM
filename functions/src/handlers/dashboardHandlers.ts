@@ -3,6 +3,7 @@ import { onDocumentCreated, onDocumentDeleted, onDocumentUpdated } from "firebas
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import * as logger from "firebase-functions/logger";
 import * as admin from "firebase-admin";
+import Decimal from 'decimal.js';
 
 const db = admin.firestore();
 
@@ -81,7 +82,6 @@ export const recalculateHeavyStats = onSchedule("every 15 minutes", async (event
 
     const tasksSnap = await db.collection("tasks").where("firmId", "==", firmId).get();
     const usersSnap = await db.collection("users").where("firmId", "==", firmId).get();
-    // Assuming a "leads" collection exists for sales pipeline
     const leadsSnap = await db.collection("leads").where("firmId", "==", firmId).get();
 
     const overdueTasks = tasksSnap.docs.filter((d) => d.data().status === "Pending" && new Date(d.data().dueDate) < new Date()).length;
@@ -126,4 +126,64 @@ export const recalculateHeavyStats = onSchedule("every 15 minutes", async (event
 
     logger.log(`Successfully updated heavy stats for firm ${firmId}`);
   }
+});
+
+
+// --- PLAN IMPLEMENTATION (Phase 4): New scheduled function for pre-aggregating report data ---
+export const aggregateMonthlySales = onSchedule("every 24 hours", async (event) => {
+    logger.log("Running scheduled aggregation for monthly sales reports.");
+    const firmsQuery = await db.collection("firms").get();
+
+    for (const firm of firmsQuery.docs) {
+        const firmId = firm.id;
+        const clientsSnap = await db.collection("clients").where("firmId", "==", firmId).get();
+
+        if (clientsSnap.empty) {
+            logger.log(`No client data for firm ${firmId}, skipping.`);
+            continue;
+        }
+
+        // --- CODE FIX --- Using InstanceType<typeof Decimal> to resolve the type error.
+        const monthlyTotals: { [key: string]: { totalSales: InstanceType<typeof Decimal>, transactionCount: number } } = {};
+
+        // Aggregate data in memory
+        for (const doc of clientsSnap.docs) {
+            const client = doc.data();
+            // Use createdAt timestamp from the document as the primary date
+            const date = client.createdAt?.toDate(); 
+            
+            if (!date || (client.totalSales === undefined || client.totalSales === null)) continue;
+
+            const year = date.getFullYear();
+            const month = (date.getMonth() + 1).toString().padStart(2, '0'); // Pad with leading zero
+            const key = `${year}-${month}`;
+
+            if (!monthlyTotals[key]) {
+                monthlyTotals[key] = { totalSales: new Decimal(0), transactionCount: 0 };
+            }
+
+            monthlyTotals[key].totalSales = monthlyTotals[key].totalSales.plus(new Decimal(client.totalSales));
+            monthlyTotals[key].transactionCount += client.transactionCount || 0;
+        }
+
+        // Write aggregated data to summary collection
+        const batch = db.batch();
+        for (const key in monthlyTotals) {
+            const [year, month] = key.split('-');
+            const docId = `${firmId}_${key}`;
+            const docRef = db.collection("monthly_sales_summary").doc(docId);
+            
+            batch.set(docRef, {
+                firmId: firmId,
+                year: parseInt(year),
+                month: month,
+                totalSales: monthlyTotals[key].totalSales.toNumber(),
+                transactionCount: monthlyTotals[key].transactionCount,
+                lastUpdated: admin.firestore.FieldValue.serverTimestamp()
+            });
+        }
+        
+        await batch.commit();
+        logger.log(`Successfully aggregated monthly sales for firm ${firmId}.`);
+    }
 });
