@@ -1,8 +1,8 @@
 // src/layout/DashboardLayout.tsx
 import React from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
-import Sidebar from '../components/Sidebar';
-import Header from '../components/Header';
+import Sidebar from './Sidebar';
+import Header from './Header';
 import { useLayout } from '../context/LayoutContext';
 import { Box, useTheme, Container } from '@mui/material'; // Import Container
 

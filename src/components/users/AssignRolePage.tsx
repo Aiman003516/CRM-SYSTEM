@@ -2,10 +2,10 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { collection, doc, getDoc, getDocs, updateDoc, query, where } from 'firebase/firestore';
-import { db } from '../firebase';
-import { useAuth } from '../context/AuthContext';
-import { logAction } from '../utils/logHelper';
-import type { Role } from '../types'; // <-- CORRECTED IMPORT
+import { db } from '../../firebase';
+import { useAuth } from '../../context/AuthContext';
+import { logAction } from '../../utils/logHelper';
+import type { Role } from '../../types'; // <-- CORRECTED IMPORT
 
 interface CrmUser {
     id: string;

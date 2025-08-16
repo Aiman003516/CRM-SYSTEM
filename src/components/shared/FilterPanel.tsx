@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { Box, Drawer, Typography, Button, Stack, Select, MenuItem, TextField, IconButton, Divider } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
-import type { FilterRule, FilterOperator, FieldOption } from '../types';
+import type { FilterRule, FilterOperator, FieldOption } from '../../types';
 
 interface FilterPanelProps {
     open: boolean;

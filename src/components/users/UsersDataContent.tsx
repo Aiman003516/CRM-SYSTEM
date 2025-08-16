@@ -2,15 +2,15 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { collection, getDocs, query, where, writeBatch, doc, setDoc, getDoc, updateDoc, serverTimestamp, addDoc } from 'firebase/firestore';
-import { db } from '../firebase';
-import { useAuth } from '../context/AuthContext';
+import { db } from '../../firebase';
+import { useAuth } from '../../context/AuthContext';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { logAction } from '../utils/logHelper';
+import { logAction } from '../../utils/logHelper';
 
-import { ResourceDataTable } from './ResourceDataTable';
-import type { CrmUser, FilterRule, FieldOption, Role } from '../types'; // <-- CORRECTED IMPORT
-import type { ColumnDefinition } from './ResourceDataTable';
-import type { TableDensity } from './DensityMenu';
+import { ResourceDataTable } from '../shared/ResourceDataTable';
+import type { CrmUser, FilterRule, FieldOption, Role } from '../../types'; // <-- CORRECTED IMPORT
+import type { ColumnDefinition } from '../shared/ResourceDataTable';
+import type { TableDensity } from '../shared/DensityMenu';
 
 import { 
     Box, Button, Typography, CircularProgress, Paper, Chip, Stack,

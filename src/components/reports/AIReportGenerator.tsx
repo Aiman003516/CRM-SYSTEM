@@ -1,7 +1,7 @@
 // src/components/AIReportGenerator.tsx
 import React, { useState } from 'react';
 import { getFunctions, httpsCallable, FunctionsError } from 'firebase/functions';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
 
 // MUI Imports
 import {

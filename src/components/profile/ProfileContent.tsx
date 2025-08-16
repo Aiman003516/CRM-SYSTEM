@@ -1,6 +1,6 @@
 // src/components/ProfileContent.tsx
 import React from 'react';
-import { useAuth } from '../context/AuthContext.tsx';
+import { useAuth } from '../../context/AuthContext.tsx';
 import { NavLink } from 'react-router-dom';
 
 // Simple SVG Icons for UI enhancement

@@ -5,15 +5,15 @@ import {
     addDoc, updateDoc, serverTimestamp
 } from 'firebase/firestore';
 import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
-import { db, storage } from '../firebase';
-import { useAuth } from '../context/AuthContext';
-import { useLayout } from '../context/LayoutContext';
+import { db, storage } from '../../firebase';
+import { useAuth } from '../../context/AuthContext';
+import { useLayout } from '../../context/LayoutContext';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { logAction } from '../utils/logHelper';
+import { logAction } from '../../utils/logHelper';
 
-import { ResourceDataTable, type ColumnDefinition } from './ResourceDataTable';
-import type { Office, FilterRule, FieldOption } from '../types';
-import type { TableDensity } from './DensityMenu';
+import { ResourceDataTable, type ColumnDefinition } from '../shared/ResourceDataTable';
+import type { Office, FilterRule, FieldOption } from '../../types';
+import type { TableDensity } from '../shared/DensityMenu';
 
 import { 
     Box, Button, Typography, CircularProgress, Paper, Avatar, Dialog, DialogActions, 

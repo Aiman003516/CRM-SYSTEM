@@ -1,6 +1,6 @@
 // src/context/ReportStateContext.tsx
 import React, { createContext, useContext, useState, useMemo, type ReactNode } from 'react';
-import type { DashboardItem } from '../components/DashboardGrid';
+import type { DashboardItem } from '../components/reports/DashboardGrid';
 
 // --- TYPE DEFINITIONS (NOW EXPORTED) ---
 export interface ReportRow { [key: string]: any; }

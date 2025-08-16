@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation } from 'react-router-dom';
 import { getFunctions } from 'firebase/functions'; // We still need getFunctions for other calls
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
 import { DndContext, type DragEndEvent } from '@dnd-kit/core';
 import type { Layout } from 'react-grid-layout';
 
@@ -13,12 +13,12 @@ import EditIcon from '@mui/icons-material/Edit';
 import SaveIcon from '@mui/icons-material/Save';
 
 // Import the new architecture components
-import { ReportStateProvider, type ApiResponse, type ReportDashboardItem } from '../context/ReportStateContext';
+import { ReportStateProvider, type ApiResponse, type ReportDashboardItem } from '../../context/ReportStateContext';
 import { DashboardGrid } from './DashboardGrid';
 import { WidgetPanel } from './WidgetPanel';
-import { KpiWidget } from './widgets/KpiWidget';
-import { BarChartWidget } from './widgets/BarChartWidget';
-import { DataTableWidget } from './widgets/DataTableWidget';
+import { KpiWidget } from '../widgets/KpiWidget';
+import { BarChartWidget } from '../widgets/BarChartWidget';
+import { DataTableWidget } from '../widgets/DataTableWidget';
 
 const ReportViewer: React.FC = () => {
     const location = useLocation();

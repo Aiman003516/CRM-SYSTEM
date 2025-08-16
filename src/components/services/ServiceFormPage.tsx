@@ -2,9 +2,9 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { collection, doc, getDoc, addDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from '../firebase';
-import { useAuth } from '../context/AuthContext';
-import { logAction } from '../utils/logHelper';
+import { db } from '../../firebase';
+import { useAuth } from '../../context/AuthContext';
+import { logAction } from '../../utils/logHelper';
 import { Box, Paper, Typography, TextField, Button, CircularProgress, Container } from '@mui/material';
 
 interface ServiceData {

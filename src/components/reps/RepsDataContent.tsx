@@ -4,14 +4,14 @@ import {
     collection, getDocs, addDoc, doc, updateDoc, writeBatch, query, where,
     serverTimestamp, setDoc, getDoc
 } from 'firebase/firestore';
-import { db } from '../firebase';
-import { useAuth } from '../context/AuthContext';
+import { db } from '../../firebase';
+import { useAuth } from '../../context/AuthContext';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { logAction } from '../utils/logHelper';
+import { logAction } from '../../utils/logHelper';
 
-import { ResourceDataTable, type ColumnDefinition } from './ResourceDataTable';
-import type { Rep, FilterRule, FieldOption } from '../types';
-import type { TableDensity } from './DensityMenu';
+import { ResourceDataTable, type ColumnDefinition } from '../shared/ResourceDataTable';
+import type { Rep, FilterRule, FieldOption } from '../../types';
+import type { TableDensity } from '../shared/DensityMenu';
 
 import {
     Box, Button, Typography, CircularProgress, Paper, Dialog, DialogActions,

@@ -1,15 +1,15 @@
 // src/components/TasksContent.tsx
 import React, { useState, useMemo, useEffect } from 'react';
 import { collection, query, where, getDocs, doc, updateDoc, serverTimestamp, writeBatch, setDoc, getDoc, orderBy, QueryConstraint } from 'firebase/firestore';
-import { db } from '../firebase';
-import { useAuth } from '../context/AuthContext';
-import { logAction } from '../utils/logHelper';
+import { db } from '../../firebase';
+import { useAuth } from '../../context/AuthContext';
+import { logAction } from '../../utils/logHelper';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 // Component & Type Imports
-import { ResourceDataTable, type ColumnDefinition } from './ResourceDataTable';
-import type { TableDensity } from './DensityMenu';
-import type { CrmUser, Task } from '../types';
+import { ResourceDataTable, type ColumnDefinition } from '../shared/ResourceDataTable';
+import type { TableDensity } from '../shared/DensityMenu';
+import type { CrmUser, Task } from '../../types';
 
 // MUI Imports
 import {

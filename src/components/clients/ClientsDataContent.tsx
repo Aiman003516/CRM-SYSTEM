@@ -2,16 +2,16 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { collection, getDocs, query, where, writeBatch, doc, QueryConstraint, setDoc, getDoc } from 'firebase/firestore';
-import { db } from '../firebase';
-import { useAuth } from '../context/AuthContext';
-import { useLayout } from '../context/LayoutContext';
+import { db } from '../../firebase';
+import { useAuth } from '../../context/AuthContext';
+import { useLayout } from '../../context/LayoutContext';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { logAction } from '../utils/logHelper';
+import { logAction } from '../../utils/logHelper';
 
-import { ResourceDataTable } from './ResourceDataTable';
-import type { Client, Office, FilterRule, FieldOption } from '../types';
-import type { ColumnDefinition } from './ResourceDataTable';
-import type { TableDensity } from './DensityMenu';
+import { ResourceDataTable } from '../shared/ResourceDataTable';
+import type { Client, Office, FilterRule, FieldOption } from '../../types';
+import type { ColumnDefinition } from '../shared/ResourceDataTable';
+import type { TableDensity } from '../shared/DensityMenu';
 
 import { Box, Button, Typography, CircularProgress, Paper } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';

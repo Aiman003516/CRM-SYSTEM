@@ -1,16 +1,16 @@
 // src/components/RolesManagementContent.tsx
 import React, { useState, useMemo, useEffect } from 'react';
 import { collection, getDocs, addDoc, doc, updateDoc, query, where, writeBatch, setDoc, getDoc } from 'firebase/firestore';
-import { db } from '../firebase';
-import { useAuth } from '../context/AuthContext';
-import { logAction } from '../utils/logHelper';
+import { db } from '../../firebase';
+import { useAuth } from '../../context/AuthContext';
+import { logAction } from '../../utils/logHelper';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 // Component & Type Imports
-import { ResourceDataTable } from './ResourceDataTable';
-import type { ColumnDefinition } from './ResourceDataTable';
-import type { TableDensity } from './DensityMenu';
-import type { FieldOption, Role } from '../types'; // Import Role type
+import { ResourceDataTable } from '../shared/ResourceDataTable';
+import type { ColumnDefinition } from '../shared/ResourceDataTable';
+import type { TableDensity } from '../shared/DensityMenu';
+import type { FieldOption, Role } from '../../types'; // Import Role type
 
 // MUI Imports
 import {

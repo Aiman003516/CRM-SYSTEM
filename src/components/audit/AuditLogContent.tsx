@@ -1,13 +1,13 @@
 // src/components/AuditLogContent.tsx
 import React, { useState, useMemo, useEffect } from 'react';
 import { collection, query, where, orderBy, getDocs, doc, getDoc, setDoc, Timestamp } from 'firebase/firestore';
-import { db } from '../firebase';
-import { useAuth } from '../context/AuthContext';
+import { db } from '../../firebase';
+import { useAuth } from '../../context/AuthContext';
 import { useQuery } from '@tanstack/react-query';
 
-import { ResourceDataTable, type ColumnDefinition } from './ResourceDataTable';
-import type { FilterRule, FieldOption } from '../types';
-import type { TableDensity } from './DensityMenu';
+import { ResourceDataTable, type ColumnDefinition } from '../shared/ResourceDataTable';
+import type { FilterRule, FieldOption } from '../../types';
+import type { TableDensity } from '../shared/DensityMenu';
 
 import { Box, Typography, CircularProgress, Chip } from '@mui/material';
 

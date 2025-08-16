@@ -18,26 +18,26 @@ import DashboardLayout from './layout/DashboardLayout';
 import LoginPage from './pages/LoginPage';
 import SignupPage from './pages/SignupPage';
 import LandingPage from './pages/LandingPage';
-import AdminDashboardContent from './components/AdminDashboardContent';
-import ReportsContent from './components/ReportsContent';
-import ReportEditor from './components/ReportEditor';
-import ReportViewer from './components/ReportViewer';
-import SettingsContent from './components/SettingsContent';
-import ProfileContent from './components/ProfileContent';
-import UsersDataContent from './components/UsersDataContent';
-import RolesManagementContent from './components/RolesManagementContent';
-import ClientsDataContent from './components/ClientsDataContent';
-import ClientFormPage from './components/ClientFormPage';
-import RepsDataContent from './components/RepsDataContent';
-import OfficeDataContent from './components/OfficeDataContent';
-import AuditOfficesContent from './components/AuditOfficesContent';
-import AssignRolePage from './components/AssignRolePage';
-import BulkAddUsersPage from './components/BulkAddUsersPage';
-import TasksContent from './components/TasksContent';
-import AuditLogContent from './components/AuditLogContent';
-import ServicesContent from './components/ServicesContent';
-import ServiceFormPage from './components/ServiceFormPage';
-import ReportMarketplace from './components/ReportMarketplace';
+import AdminDashboardContent from './components/dashboard/AdminDashboardContent';
+import ReportsContent from './components/reports/ReportsContent';
+import AnalysisStudio from './components/reports/AnalysisStudio';
+import ReportViewer from './components/reports/ReportViewer';
+import SettingsContent from './components/settings/SettingsContent';
+import ProfileContent from './components/profile/ProfileContent';
+import UsersDataContent from './components/users/UsersDataContent';
+import RolesManagementContent from './components/users/RolesManagementContent';
+import ClientsDataContent from './components/clients/ClientsDataContent';
+import ClientFormPage from './components/clients/ClientFormPage';
+import RepsDataContent from './components/reps/RepsDataContent';
+import OfficeDataContent from './components/offices/OfficeDataContent';
+import AuditOfficesContent from './components/offices/AuditOfficesContent';
+import AssignRolePage from './components/users/AssignRolePage';
+import BulkAddUsersPage from './components/users/BulkAddUsersPage';
+import TasksContent from './components/tasks/TasksContent';
+import AuditLogContent from './components/audit/AuditLogContent';
+import ServicesContent from './components/services/ServicesContent';
+import ServiceFormPage from './components/services/ServiceFormPage';
+import ReportMarketplace from './components/reports/ReportMarketplace';
 
 const cacheRtl = createCache({
   key: 'muirtl',
@@ -66,7 +66,7 @@ const AppContent: React.FC = () => {
             <Route path="/dashboard" element={<ProtectedRoute><LayoutProvider><DashboardLayout /></LayoutProvider></ProtectedRoute>}>
                 <Route index element={<AdminDashboardContent />} />
                 <Route path="reports" element={<ReportsContent />} />
-                <Route path="reports/edit/:reportId" element={<ReportEditor />} />
+                <Route path="analysis-studio/:reportId" element={<AnalysisStudio />} />
                 <Route path="reports/viewer" element={<ReportViewer />} />
                 <Route path="report-marketplace" element={<ReportMarketplace />} />
                 <Route path="settings" element={<SettingsContent />} />

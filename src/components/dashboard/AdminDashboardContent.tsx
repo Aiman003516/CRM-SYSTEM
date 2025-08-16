@@ -1,8 +1,8 @@
 // src/components/AdminDashboardContent.tsx
 import React, { useEffect, useState } from 'react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { db } from '../firebase';
+import { db } from '../../firebase';
 import { ResponsiveBar } from '@nivo/bar';
 
 // --- Material-UI Imports ---

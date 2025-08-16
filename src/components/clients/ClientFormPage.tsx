@@ -2,9 +2,9 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { collection, doc, getDoc, getDocs, addDoc, updateDoc, serverTimestamp, query, where } from 'firebase/firestore';
-import { db } from '../firebase';
-import { useAuth } from '../context/AuthContext';
-import { logAction } from '../utils/logHelper';
+import { db } from '../../firebase';
+import { useAuth } from '../../context/AuthContext';
+import { logAction } from '../../utils/logHelper';
 import { Formik, Form, Field, FieldArray } from 'formik';
 import * as Yup from 'yup';
 
@@ -28,7 +28,7 @@ import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 
 // --- Type Imports ---
-import type { CrmUser, Office } from '../types';
+import type { CrmUser, Office } from '../../types';
 
 interface Service {
     id: string;

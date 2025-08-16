@@ -1,13 +1,13 @@
 // src/components/ReportsContent.tsx
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
 import { collection, query, where, onSnapshot, orderBy, addDoc, serverTimestamp } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
-import { db } from '../firebase';
+import { db } from '../../firebase';
 
-import { ResourceDataTable, type ColumnDefinition } from './ResourceDataTable';
-import type { TableDensity } from './DensityMenu';
+import { ResourceDataTable, type ColumnDefinition } from '../shared/ResourceDataTable';
+import type { TableDensity } from '../shared/DensityMenu';
 
 import {
     Box,
@@ -22,7 +22,6 @@ import {
     Stack,
     Paper,
     IconButton,
-    InputAdornment,
     List,
     ListItem,
     ListItemButton,
@@ -35,7 +34,6 @@ import AddCircleOutlineIcon from '@mui/icons-material/AddCircleOutline';
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import CloseIcon from '@mui/icons-material/Close';
-import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import ArticleIcon from '@mui/icons-material/Article';
 
 // Define the structure of a saved report document
@@ -55,7 +53,6 @@ interface SavedReport {
   lastModifiedBy?: string;
 }
 
-// --- PLAN IMPLEMENTATION (Phase 1): Define type for gateway suggestions ---
 interface ReportSuggestion extends SavedReport {
     similarity?: number;
 }
@@ -73,12 +70,9 @@ const ReportsContent: React.FC = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [selectedReportForDetails, setSelectedReportForDetails] = useState<SavedReport | null>(null);
 
-    const [isModalOpen, setIsModalOpen] = useState(false);
-    const [prompt, setPrompt] = useState('');
-    const [isCreatingWithAi, setIsCreatingWithAi] = useState(false);
+    const [isAiModalOpen, setIsAiModalOpen] = useState(false);
     const [naturalLanguageQuery, setNaturalLanguageQuery] = useState('');
     
-    // --- PLAN IMPLEMENTATION (Phase 1): New state for the Intelligent Gateway ---
     const [gatewaySuggestions, setGatewaySuggestions] = useState<ReportSuggestion[]>([]);
     const [isGatewayLoading, setIsGatewayLoading] = useState(false);
     const [isSuggestionsModalOpen, setIsSuggestionsModalOpen] = useState(false);
@@ -133,38 +127,10 @@ const ReportsContent: React.FC = () => {
         navigate(`/dashboard/reports/edit/${docRef.id}`);
     };
     
-    const handleCreateWithAI = async () => {
-        if (!prompt || !firmId || !user || !userProfile) return;
-        setIsCreatingWithAi(true);
-        try {
-            // This logic can be enhanced later. For now, it creates a blank report.
-            const newReport = {
-                firmId,
-                reportName: "AI Assisted Report",
-                description: prompt,
-                status: "draft" as const,
-                columns: [],
-                createdAt: serverTimestamp(),
-                createdBy: user.uid,
-                ownerName: userProfile.nameAr
-            };
-
-            const docRef = await addDoc(collection(db, "savedReports"), newReport);
-            setIsModalOpen(false);
-            setPrompt('');
-            navigate(`/dashboard/reports/edit/${docRef.id}`);
-            
-        } catch (error) {
-            console.error("Failed to create report with AI", error);
-        } finally {
-            setIsCreatingWithAi(false);
-        }
-    };
-
-    // --- PLAN IMPLEMENTATION (Phase 1): Refactored function for Intelligent Gateway ---
     const handleGenerateDynamicReport = async () => {
         if (!naturalLanguageQuery.trim()) return;
         
+        setIsAiModalOpen(false); // Close the input modal first
         setIsGatewayLoading(true);
         setGatewaySuggestions([]);
 
@@ -179,13 +145,11 @@ const ReportsContent: React.FC = () => {
                 setGatewaySuggestions(suggestions);
                 setIsSuggestionsModalOpen(true);
             } else {
-                // No suggestions found, generate a new report
                 navigate('/dashboard/reports/viewer', { state: { query: naturalLanguageQuery } });
             }
 
         } catch (error) {
             console.error("Error finding similar reports, generating new one.", error);
-            // Fallback to generating a new report if the search fails
             navigate('/dashboard/reports/viewer', { state: { query: naturalLanguageQuery } });
         } finally {
             setIsGatewayLoading(false);
@@ -246,45 +210,8 @@ const ReportsContent: React.FC = () => {
     }
 
     return (
-        <Box sx={{ p: { xs: 2, sm: 3, md: 4 }, height: '100%', display: 'flex', flexDirection: 'column' }} dir="rtl">
+        <Box sx={{ p: { xs: 1, sm: 2 }, height: '100%', display: 'flex', flexDirection: 'column' }}>
             
-            <Paper variant="outlined" sx={{ p: 3, mb: 3 }}>
-                <Typography variant="h5" component="h2" fontWeight="bold">
-                    مولد التقارير التفاعلية
-                </Typography>
-                <Typography color="text.secondary" sx={{ mb: 2 }}>
-                    اطرح سؤالاً بلغة واضحة للحصول على تقرير تفاعلي فوري.
-                </Typography>
-                <Stack direction="row" spacing={1}>
-                     <TextField
-                        fullWidth
-                        variant="outlined"
-                        placeholder="مثال: 'اعرض لي إجمالي المبيعات حسب المدينة لأخر 3 أشهر'"
-                        value={naturalLanguageQuery}
-                        onChange={(e) => setNaturalLanguageQuery(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && handleGenerateDynamicReport()}
-                        InputProps={{
-                            startAdornment: (
-                                <InputAdornment position="start">
-                                    <AutoFixHighIcon color="primary" />
-                                </InputAdornment>
-                            ),
-                        }}
-                    />
-                    <LoadingButton 
-                        variant="contained" 
-                        size="large" 
-                        onClick={handleGenerateDynamicReport}
-                        disabled={!naturalLanguageQuery.trim()}
-                        loading={isGatewayLoading} // <-- PLAN IMPLEMENTATION (Phase 1)
-                        sx={{ px: 4, whiteSpace: 'nowrap' }}
-                        endIcon={<ArrowForwardIcon />}
-                    >
-                        إنشاء
-                    </LoadingButton>
-                </Stack>
-            </Paper>
-
             <Box sx={{ 
                 flexGrow: 1, 
                 overflow: 'hidden',
@@ -293,7 +220,6 @@ const ReportsContent: React.FC = () => {
             }}>
                 <ResourceDataTable
                     resourceName="التقارير المحفوظة"
-                    // ... (rest of the data table props are unchanged)
                     resourceSubtitle="انقر نقراً مزدوجاً على تقرير لتعديله أو تشغيله"
                     allColumns={reportColumns}
                     visibleColumnKeys={visibleColumnKeys}
@@ -325,16 +251,15 @@ const ReportsContent: React.FC = () => {
                             <Stack direction="row" spacing={1}>
                                 <Button
                                     size="small"
-                                    variant="outlined"
-                                    color="primary"
+                                    variant="contained"
                                     startIcon={<AutoFixHighIcon />}
-                                    onClick={() => setIsModalOpen(true)}
+                                    onClick={() => setIsAiModalOpen(true)}
                                 >
-                                    إنشاء باستخدام المحرر
+                                    إنشاء باستخدام الذكاء الاصطناعي
                                 </Button>
                                 <Button
                                     size="small"
-                                    variant="contained"
+                                    variant="outlined"
                                     startIcon={<AddCircleOutlineIcon />}
                                     onClick={handleCreateBlankReport}
                                 >
@@ -347,7 +272,7 @@ const ReportsContent: React.FC = () => {
             </Box>
             
             {selectedReportForDetails && (
-                 <Paper 
+                <Paper 
                     square
                     elevation={3}
                     sx={{
@@ -375,24 +300,35 @@ const ReportsContent: React.FC = () => {
                 </Paper>
             )}
 
-            {/* --- Unchanged Modal for creating with AI editor --- */}
-            <Dialog open={isModalOpen} onClose={() => setIsModalOpen(false)} fullWidth maxWidth="sm">
-                <DialogTitle>إنشاء تقرير باستخدام المحرر الموجه</DialogTitle>
+            <Dialog open={isAiModalOpen} onClose={() => setIsAiModalOpen(false)} fullWidth maxWidth="md">
+                <DialogTitle fontWeight="bold">مولد التقارير التفاعلية</DialogTitle>
                 <DialogContent>
-                     <Typography color="text.secondary" sx={{ mb: 2 }}>
-                        صف التقرير الذي تريده، وسيقوم النظام بإنشاء مسودة أولية لك في المحرر.
+                    <Typography color="text.secondary" sx={{ mb: 2 }}>
+                        اطرح سؤالاً بلغة واضحة للحصول على تقرير تفاعلي فوري.
                     </Typography>
-                    <TextField autoFocus multiline rows={4} margin="dense" id="prompt" label="وصف التقرير" type="text" fullWidth variant="outlined" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+                    <TextField
+                        autoFocus
+                        fullWidth
+                        variant="outlined"
+                        placeholder="مثال: 'اعرض لي إجمالي المبيعات حسب المدينة لأخر 3 أشهر'"
+                        value={naturalLanguageQuery}
+                        onChange={(e) => setNaturalLanguageQuery(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && handleGenerateDynamicReport()}
+                    />
                 </DialogContent>
-                <DialogActions>
-                    <Button onClick={() => setIsModalOpen(false)}>إلغاء</Button>
-                    <LoadingButton onClick={handleCreateWithAI} loading={isCreatingWithAi} variant="contained">
-                        إنشاء مسودة التقرير
+                <DialogActions sx={{ p: 2 }}>
+                    <Button onClick={() => setIsAiModalOpen(false)}>إلغاء</Button>
+                    <LoadingButton
+                        variant="contained"
+                        onClick={handleGenerateDynamicReport}
+                        loading={isGatewayLoading}
+                        disabled={!naturalLanguageQuery.trim()}
+                    >
+                        إنشاء
                     </LoadingButton>
                 </DialogActions>
             </Dialog>
 
-            {/* --- PLAN IMPLEMENTATION (Phase 1): New Modal for showing suggestions --- */}
             <Dialog open={isSuggestionsModalOpen} onClose={() => setIsSuggestionsModalOpen(false)} fullWidth maxWidth="md">
                 <DialogTitle fontWeight="bold">تقارير مقترحة</DialogTitle>
                 <DialogContent>
@@ -426,7 +362,6 @@ const ReportsContent: React.FC = () => {
                     </Button>
                 </DialogActions>
             </Dialog>
-
         </Box>
     );
 };

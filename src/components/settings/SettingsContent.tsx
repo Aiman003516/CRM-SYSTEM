@@ -1,8 +1,8 @@
 // src/components/SettingsContent.tsx
 import React, { useState, useEffect } from 'react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
 import { doc, updateDoc } from 'firebase/firestore';
-import { db, storage } from '../firebase';
+import { db, storage } from '../../firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { updateProfile, EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 

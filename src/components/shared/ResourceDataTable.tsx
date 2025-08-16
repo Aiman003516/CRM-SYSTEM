@@ -14,7 +14,7 @@ import {
 import { ColumnManagerMenu } from './ColumnManagerMenu';
 import { FilterPopover } from './FilterPopover';
 import { DensityMenu,type TableDensity } from './DensityMenu';
-import type { FieldOption, FilterRule } from '../types';
+import type { FieldOption, FilterRule } from '../../types';
 
 export interface ColumnDefinition<T> {
   key: string;
