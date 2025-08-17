@@ -10,7 +10,7 @@ import {
 } from '@mui/material';
 
 import {
-    HiOutlineHome, HiOutlineBuildingOffice2, HiOutlineUserGroup, HiOutlineIdentification,
+    HiOutlineHome, HiOutlineBuildingOffice2, HiOutlineUserGroup, HiOutlineIdentification, HiOutlineTableCells,
     HiOutlineBriefcase, HiOutlineClipboardDocumentList, HiOutlineChartPie, HiOutlineShieldCheck,
     HiOutlineEye, HiOutlineArrowLeftOnRectangle, HiOutlineBuildingLibrary, HiOutlineCog, HiOutlineShoppingBag,
     HiOutlineBeaker
@@ -117,6 +117,7 @@ const Sidebar: React.FC = () => {
                 <NavItem to="/dashboard" icon={<HiOutlineHome />} label="نظرة عامة" />
                 {hasPermission('reports', 'read') && <NavItem to="/dashboard/reports" icon={<HiOutlineChartPie />} label="التقارير" />}
                 <NavItem to="/dashboard/analysis-studio/new" icon={<HiOutlineBeaker />} label="المحرر التحليلي" />
+                <NavItem to="/dashboard/report-designer/new" icon={<HiOutlineTableCells />} label="مصمم التقارير" />
                 <NavItem to="/dashboard/report-marketplace" icon={<HiOutlineShoppingBag />} label="متجر التقارير" />
                 {hasPermission('audit_log', 'read') && <NavItem to="/dashboard/audit-log" icon={<HiOutlineEye />} label="السجل الرقابي" />}
                 {hasPermission('offices', 'read') && <NavItem to="/dashboard/office-data" icon={<HiOutlineBuildingOffice2 />} label="بيانات المكتب" />}

@@ -21,6 +21,7 @@ import LandingPage from './pages/LandingPage';
 import AdminDashboardContent from './components/dashboard/AdminDashboardContent';
 import ReportsContent from './components/reports/ReportsContent';
 import AnalysisStudio from './components/reports/AnalysisStudio';
+import ReportDesigner from './components/reports/ReportDesigner';
 import ReportViewer from './components/reports/ReportViewer';
 import SettingsContent from './components/settings/SettingsContent';
 import ProfileContent from './components/profile/ProfileContent';
@@ -67,6 +68,7 @@ const AppContent: React.FC = () => {
                 <Route index element={<AdminDashboardContent />} />
                 <Route path="reports" element={<ReportsContent />} />
                 <Route path="analysis-studio/:reportId" element={<AnalysisStudio />} />
+                <Route path="report-designer/:reportId" element={<ReportDesigner />} />
                 <Route path="reports/viewer" element={<ReportViewer />} />
                 <Route path="report-marketplace" element={<ReportMarketplace />} />
                 <Route path="settings" element={<SettingsContent />} />
