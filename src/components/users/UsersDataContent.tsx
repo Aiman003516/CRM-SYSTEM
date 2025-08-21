@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { logAction } from '../../utils/logHelper';
 
 import { ResourceDataTable } from '../shared/ResourceDataTable';
-import type { CrmUser, FilterRule, FieldOption, Role } from '../../types'; // <-- CORRECTED IMPORT
+import type { CrmUser, FilterRule, FieldOption, Role } from '../../types';
 import type { ColumnDefinition } from '../shared/ResourceDataTable';
 import type { TableDensity } from '../shared/DensityMenu';
 
@@ -62,12 +62,10 @@ const UsersDataContent: React.FC = () => {
 
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingUser, setEditingUser] = useState<CrmUser | null>(null);
-    // --- CHANGE START: Add email and password to formData state ---
     const [formData, setFormData] = useState({
         nameAr: '', nameEn: '', email: '', password: '', startDate: '', endDate: '', reasonForLeaving: '', 
         status: 'Pending' as CrmUser['status'], roleId: '', jobTitle: ''
     });
-    // --- CHANGE END ---
 
     const canWrite = hasPermission('users', 'write');
     const panelHeight = 145;
@@ -79,19 +77,19 @@ const UsersDataContent: React.FC = () => {
                 if (docSnap.exists() && docSnap.data().visibleColumns) {
                     setVisibleColumnKeys(docSnap.data().visibleColumns);
                 } else {
-                    setVisibleColumnKeys(['nameAr', 'status', 'roleName', 'startDate', 'jobTitle']);
+                    setVisibleColumnKeys(['nameAr', 'email', 'status', 'roleName', 'jobTitle']);
                 }
             });
         }
     }, [user]);
 
-    const { data: users, isLoading, error } = useQuery({
+    const { data: users, isLoading, error } = useQuery<CrmUser[], Error>({
         queryKey: ['users', firmId, appliedFilters],
         queryFn: () => fetchUsers(firmId!, appliedFilters),
         enabled: !!firmId,
     });
 
-    const { data: roles } = useQuery({
+    const { data: roles } = useQuery<Role[], Error>({
         queryKey: ['roles', firmId],
         queryFn: () => fetchRoles(firmId!),
         enabled: !!firmId,
@@ -126,8 +124,8 @@ const UsersDataContent: React.FC = () => {
         setFormData({
             nameAr: userToEdit.nameAr || '',
             nameEn: userToEdit.nameEn || '',
-            email: (userToEdit as any).email || '', // Add email
-            password: '', // Password is not edited here
+            email: userToEdit.email || '',
+            password: '',
             status: userToEdit.status,
             roleId: userToEdit.roleId,
             startDate: userToEdit.startDate || '',
@@ -137,14 +135,34 @@ const UsersDataContent: React.FC = () => {
         });
         setIsFormOpen(true);
     };
+    
+    const handleNameArChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const value = e.target.value;
+        if (/^[\u0600-\u06FF\s]*$/.test(value)) {
+            setFormData(p => ({...p, nameAr: value}));
+        }
+    };
+
+    const handleNameEnChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const value = e.target.value;
+        if (/^[a-zA-Z\s]*$/.test(value)) {
+            setFormData(p => ({...p, nameEn: value}));
+        }
+    };
+    
+    const handleJobTitleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const value = e.target.value;
+        // Allows Arabic, English, and spaces
+        if (/^[\u0600-\u06FFa-zA-Z\s]*$/.test(value)) {
+            setFormData(p => ({...p, jobTitle: value}));
+        }
+    };
 
     const handleFormSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!firmId || !user || !userProfile) return;
         
-        // --- CHANGE START: Remove password from the data to be saved to Firestore ---
         const { password, ...dataToSaveToFirestore } = formData;
-        // --- CHANGE END ---
 
         try {
             if (editingUser) {
@@ -152,8 +170,6 @@ const UsersDataContent: React.FC = () => {
                 await updateDoc(doc(db, "users", editingUser.id), dataToSave);
                 await logAction(user.uid, userProfile.nameAr, firmId, 'UPDATE', 'User', formData.nameAr);
             } else {
-                // NOTE: This creates the user profile in Firestore, but the actual login must be created
-                // via Firebase Authentication, which is what the "Bulk Add" feature does.
                 const dataToSave = { ...dataToSaveToFirestore, firmId, createdAt: serverTimestamp(), createdBy: userProfile.nameAr };
                 await addDoc(collection(db, "users"), dataToSave);
                 await logAction(user.uid, userProfile.nameAr, firmId, 'CREATE', 'User', formData.nameAr);
@@ -197,7 +213,7 @@ const UsersDataContent: React.FC = () => {
         return users.filter(user => 
             (user.nameAr && user.nameAr.toLowerCase().includes(lowercasedFilter)) ||
             (user.nameEn && user.nameEn.toLowerCase().includes(lowercasedFilter)) ||
-            ((user as any).email && (user as any).email.toLowerCase().includes(lowercasedFilter))
+            (user.email && user.email.toLowerCase().includes(lowercasedFilter))
         );
     }, [users, searchTerm]);
 
@@ -295,17 +311,13 @@ const UsersDataContent: React.FC = () => {
                 <form onSubmit={handleFormSubmit}>
                     <DialogContent>
                         <Stack spacing={2} sx={{ pt: 1 }}>
-                            <TextField size="small" label="الاسم (عربي)" value={formData.nameAr} onChange={(e) => setFormData(p => ({...p, nameAr: e.target.value}))} required fullWidth />
-                            <TextField size="small" label="الاسم (انجليزي)" value={formData.nameEn} onChange={(e) => setFormData(p => ({...p, nameEn: e.target.value}))} required fullWidth />
-                            
-                            {/* --- CHANGE START: Added Email and conditional Password fields --- */}
+                            <TextField size="small" label="الاسم (عربي)" value={formData.nameAr} onChange={handleNameArChange} required fullWidth />
+                            <TextField size="small" label="الاسم (انجليزي)" value={formData.nameEn} onChange={handleNameEnChange} fullWidth />
                             <TextField size="small" type="email" label="البريد الإلكتروني" value={formData.email} onChange={(e) => setFormData(p => ({...p, email: e.target.value}))} required fullWidth />
                             {!editingUser && (
                                 <TextField size="small" type="password" label="كلمة المرور" value={formData.password} onChange={(e) => setFormData(p => ({...p, password: e.target.value}))} required fullWidth />
                             )}
-                            {/* --- CHANGE END --- */}
-
-                            <TextField size="small" label="المسمى الوظيفي" value={formData.jobTitle} onChange={(e) => setFormData(p => ({...p, jobTitle: e.target.value}))} fullWidth />
+                            <TextField size="small" label="المسمى الوظيفي" value={formData.jobTitle} onChange={handleJobTitleChange} fullWidth />
                             <TextField size="small" label="تاريخ البدء" type="date" value={formData.startDate} onChange={(e) => setFormData(p => ({...p, startDate: e.target.value}))} required fullWidth InputLabelProps={{ shrink: true }} />
                             <TextField size="small" label="تاريخ التوقف" type="date" value={formData.endDate} onChange={(e) => setFormData(p => ({...p, endDate: e.target.value}))} fullWidth InputLabelProps={{ shrink: true }} />
                             <TextField size="small" label="سبب التوقف" value={formData.reasonForLeaving} onChange={(e) => setFormData(p => ({...p, reasonForLeaving: e.target.value}))} fullWidth multiline rows={2} />

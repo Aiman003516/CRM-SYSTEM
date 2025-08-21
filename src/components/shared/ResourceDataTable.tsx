@@ -1,4 +1,4 @@
-// src/components/ResourceDataTable.tsx
+// src/components/shared/ResourceDataTable.tsx
 import React, { useState, useMemo } from 'react';
 import {
     Box, Paper, TableContainer, Table, TableHead, TableRow, TableCell, TableBody,
@@ -10,6 +10,7 @@ import {
     FileDownload as FileDownloadIcon, FilterList as FilterListIcon, ViewColumn as ViewColumnIcon,
     DensityMedium as DensityMediumIcon, Search as SearchIcon, Add as AddIcon
 } from '@mui/icons-material';
+import { HiOutlineDocumentSearch } from 'react-icons/hi';
 
 import { ColumnManagerMenu } from './ColumnManagerMenu';
 import { FilterPopover } from './FilterPopover';
@@ -47,19 +48,37 @@ interface ResourceDataTableProps<T extends { id: string }> {
     searchTerm: string;
     onSearchTermChange: (term: string) => void;
     customToolbarActions?: React.ReactNode;
-    // --- ADDED: New props to control button visibility ---
     showColumnManager?: boolean;
     showFilter?: boolean;
     showDensity?: boolean;
     showExport?: boolean;
 }
 
+const EmptyState = () => (
+    <Box 
+        sx={{ 
+            display: 'flex', 
+            flexDirection: 'column', 
+            alignItems: 'center', 
+            justifyContent: 'center', 
+            p: 8 
+        }}
+    >
+        <HiOutlineDocumentSearch style={{ fontSize: '4rem', color: '#cbd5e1' }} />
+        <Typography variant="h6" color="text.secondary" mt={2}>
+             لا توجد بيانات للعرض
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+                قم بإضافة سجل جديد
+        </Typography>
+    </Box>
+);
+
 export const ResourceDataTable = <T extends { id: string }>({
     resourceName, resourceSubtitle, allColumns, visibleColumnKeys, onVisibleColumnKeysChange, onSaveColumnPreferences, 
     data, isLoading, error, selectedIds, onSelectionChange, onRowClick, onRowDoubleClick, 
     onAdd, onDelete, onExport, canWrite = true, filterFieldOptions, onApplyFilters, tableDensity, onDensityChange, 
     searchTerm, onSearchTermChange, customToolbarActions,
-    // --- ADDED: Destructure new props with default values ---
     showColumnManager = true,
     showFilter = true,
     showDensity = true,
@@ -143,7 +162,6 @@ export const ResourceDataTable = <T extends { id: string }>({
                 </Box>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 1 }}>
                     <Stack direction="row" flexWrap="wrap">
-                        {/* --- UPDATED: Conditionally render buttons --- */}
                         {showColumnManager && <Button size="small" startIcon={<ViewColumnIcon />} onClick={(e) => setColumnsAnchorEl(e.currentTarget)}>الأعمدة</Button>}
                         {showFilter && <Button size="small" startIcon={<FilterListIcon />} onClick={(e) => setFilterAnchorEl(e.currentTarget)}>الفلاتر</Button>}
                         {showDensity && <Button size="small" startIcon={<DensityMediumIcon />} onClick={(e) => setDensityAnchorEl(e.currentTarget)}>الكثافة</Button>}
@@ -226,10 +244,10 @@ export const ResourceDataTable = <T extends { id: string }>({
             <Divider />
             <TableContainer sx={{ flexGrow: 1, overflow: 'auto' }}>
                 <Table stickyHeader size={tableDensity === 'compact' ? 'small' : 'medium'}>
-                    <TableHead sx={{ bgcolor: 'primary.main', '& .MuiTableCell-root': { color: 'charcoal' } }}>
+                    <TableHead>
                         <TableRow>
                             <TableCell padding="checkbox">
-                                <IconButton onClick={handleSelectAllClick} sx={{ color: 'white' }}>
+                                <IconButton onClick={handleSelectAllClick}>
                                     <SelectAllIcon />
                                 </IconButton>
                             </TableCell>
@@ -266,7 +284,11 @@ export const ResourceDataTable = <T extends { id: string }>({
                                 );
                             })
                         ) : (
-                             <TableRow><TableCell colSpan={visibleColumns.length + 1} align="center" sx={{ p: 8, border: 0 }}><Typography color="text.secondary">No data found.</Typography></TableCell></TableRow>
+                             <TableRow>
+                                <TableCell colSpan={visibleColumns.length + 1} sx={{ p: 0, border: 0 }}>
+                                    <EmptyState />
+                                </TableCell>
+                             </TableRow>
                         )}
                     </TableBody>
                 </Table>

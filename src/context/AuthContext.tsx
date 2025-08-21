@@ -3,10 +3,9 @@ import React, { createContext, useContext, useState, useEffect, type ReactNode, 
 import { onAuthStateChanged, type User, signOut, type Auth } from 'firebase/auth';
 import { Firestore, doc, getDoc, collection, query, where, onSnapshot, writeBatch, orderBy, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import type { Permissions } from '../types'; // <-- CORRECTED IMPORT PATH
+import type { Permissions } from '../types';
 
 interface UserProfile {
-    role: string;
     roleId: string;
     firmId: string;
     nameAr: string;
@@ -14,6 +13,7 @@ interface UserProfile {
     status: 'Active' | 'Inactive' | 'Pending';
     jobTitle?: string;
     phone?: string;
+    role?: string; // Kept for compatibility if used elsewhere
 }
 interface Notification {
     id: string;
@@ -31,7 +31,7 @@ interface AuthContextType {
     authLoading: boolean;
     notifications: Notification[];
     logout: () => Promise<void>;
-    refreshUserProfile: () => Promise<void>;
+    refreshUserProfile: () => Promise<void>; // <-- FIX IS HERE
     markNotificationAsRead: (id: string) => Promise<void>;
     markAllNotificationsAsRead: () => Promise<void>;
     hasPermission: (resource: keyof Permissions, level: 'read' | 'write') => boolean;
@@ -50,71 +50,60 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const [notifications, setNotifications] = useState<Notification[]>([]);
     const [authLoading, setAuthLoading] = useState(true);
 
+    const resetAuthState = () => {
+        setUser(null);
+        setUserProfile(null);
+        setFirmId(null);
+        setPermissions(null);
+        setNotifications([]);
+    };
+
     useEffect(() => {
         let notificationUnsubscribe: (() => void) | null = null;
+        
         const authUnsubscribe = onAuthStateChanged(auth, async (currentUser) => {
-            setAuthLoading(true); // <-- FIX APPLIED HERE
-            console.log("AuthContext: Starting authentication check...");
-            setUser(currentUser);
+            setAuthLoading(true);
             if (notificationUnsubscribe) notificationUnsubscribe();
-
+            
             if (currentUser) {
-                const userDocRef = doc(db, 'users', currentUser.uid);
-                const userDoc = await getDoc(userDocRef);
-                
-                if (!userDoc.exists()) {
-                    console.error("AuthContext FATAL ERROR: User document does not exist for authenticated user.", { uid: currentUser.uid });
-                    setPermissions(null);
-                    setAuthLoading(false);
-                    return;
+                try {
+                    const userDocRef = doc(db, 'users', currentUser.uid);
+                    const userDoc = await getDoc(userDocRef);
+                    if (!userDoc.exists()) throw new Error("User document not found.");
+
+                    const profile = userDoc.data() as UserProfile;
+                    if (!profile.roleId) throw new Error("User profile is missing 'roleId'.");
+                    
+                    const roleDocRef = doc(db, 'roles', profile.roleId);
+                    
+                    const [roleDoc] = await Promise.all([
+                        getDoc(roleDocRef),
+                        profile.status === 'Pending' ? updateDoc(userDocRef, { status: 'Active' }) : Promise.resolve()
+                    ]);
+
+                    if (!roleDoc.exists() || roleDoc.data().firmId !== profile.firmId) {
+                        throw new Error("Role document not found or firm ID mismatch.");
+                    }
+                    
+                    const loadedPermissions = roleDoc.data().permissions as Permissions;
+                    
+                    setUser(currentUser);
+                    setUserProfile(profile);
+                    setFirmId(profile.firmId);
+                    setPermissions(loadedPermissions);
+
+                    const q = query(collection(db, "notifications"), where("userId", "==", currentUser.uid), where("firmId", "==", profile.firmId), orderBy("createdAt", "desc"));
+                    notificationUnsubscribe = onSnapshot(q, (snapshot) => {
+                        setNotifications(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Notification)));
+                    });
+
+                } catch (error) {
+                    console.error("AuthContext FATAL ERROR:", error);
+                    resetAuthState();
+                    await signOut(auth);
                 }
-
-                const profile = userDoc.data() as UserProfile;
-                setUserProfile(profile);
-                setFirmId(profile.firmId);
-
-                if (!profile.roleId) {
-                    console.error("AuthContext FATAL ERROR: User profile is missing 'roleId'.", profile);
-                    setPermissions(null);
-                    setAuthLoading(false);
-                    return;
-                }
-                
-                const roleDocRef = doc(db, 'roles', profile.roleId);
-                const roleDoc = await getDoc(roleDocRef);
-
-                if (!roleDoc.exists()) {
-                    console.error("AuthContext FATAL ERROR: Role document not found for roleId:", profile.roleId);
-                    setPermissions(null);
-                    setAuthLoading(false);
-                    return;
-                }
-
-                if (roleDoc.data().firmId !== profile.firmId) {
-                    console.error("AuthContext FATAL ERROR: Role's firmId does not match user's firmId.");
-                    setPermissions(null);
-                    setAuthLoading(false);
-                    return;
-                }
-                
-                const loadedPermissions = roleDoc.data().permissions as Permissions;
-                console.log("AuthContext SUCCESS: Successfully loaded permissions object.", loadedPermissions);
-                setPermissions(loadedPermissions);
-
-                if (profile.status === 'Pending') {
-                    await updateDoc(userDocRef, { status: 'Active' });
-                }
-                
-                const q = query(collection(db, "notifications"), where("userId", "==", currentUser.uid), where("firmId", "==", profile.firmId), orderBy("createdAt", "desc"));
-                notificationUnsubscribe = onSnapshot(q, (snapshot) => {
-                    setNotifications(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Notification)));
-                });
-
             } else {
-                setUserProfile(null);
-                setFirmId(null);
-                setPermissions(null);
-                setNotifications([]);
+                resetAuthState();
             }
             setAuthLoading(false);
         });
@@ -126,9 +115,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }, []);
 
     const hasPermission = useCallback((resource: keyof Permissions, level: 'read' | 'write'): boolean => {
-        if (!permissions) {
-            return false;
-        }
+        if (!permissions) return false;
         const userPermission = permissions[resource];
         if (level === 'read') return userPermission === 'read' || userPermission === 'write';
         if (level === 'write') return userPermission === 'write';
@@ -139,7 +126,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setPermissions(newPermissions);
     }, []);
 
-    const logout = useCallback(async () => await signOut(auth), []);
+    const logout = useCallback(async () => {
+        await signOut(auth);
+    }, []);
     
     const markNotificationAsRead = useCallback(async (id: string) => {
         const notifRef = doc(db, 'notifications', id);
@@ -159,6 +148,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     const refreshUserProfile = useCallback(async () => {
         if (user) {
+            setAuthLoading(true);
             const userDocRef = doc(db, 'users', user.uid);
             const docSnap = await getDoc(userDocRef);
             if (docSnap.exists()) {
@@ -173,6 +163,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                     }
                 }
             }
+            setAuthLoading(false);
         }
     }, [user]);
 

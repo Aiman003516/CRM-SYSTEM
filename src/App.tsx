@@ -19,12 +19,10 @@ import LoginPage from './pages/LoginPage';
 import SignupPage from './pages/SignupPage';
 import LandingPage from './pages/LandingPage';
 import AdminDashboardContent from './components/dashboard/AdminDashboardContent';
-import ReportsContent from './components/reports/ReportsContent';
-import AnalysisStudio from './components/reports/AnalysisStudio';
-import ReportDesigner from './components/reports/ReportDesigner';
-import ReportViewer from './components/reports/ReportViewer';
 import SettingsContent from './components/settings/SettingsContent';
 import ProfileContent from './components/profile/ProfileContent';
+import ReportsContent from './components/reports/ReportsContent';
+import ReportEditorPage from './components/reports/ReportEditorPage';
 import UsersDataContent from './components/users/UsersDataContent';
 import RolesManagementContent from './components/users/RolesManagementContent';
 import ClientsDataContent from './components/clients/ClientsDataContent';
@@ -38,7 +36,6 @@ import TasksContent from './components/tasks/TasksContent';
 import AuditLogContent from './components/audit/AuditLogContent';
 import ServicesContent from './components/services/ServicesContent';
 import ServiceFormPage from './components/services/ServiceFormPage';
-import ReportMarketplace from './components/reports/ReportMarketplace';
 
 const cacheRtl = createCache({
   key: 'muirtl',
@@ -66,13 +63,10 @@ const AppContent: React.FC = () => {
             <Route path="/signup" element={<PublicRoute><SignupPage /></PublicRoute>} />
             <Route path="/dashboard" element={<ProtectedRoute><LayoutProvider><DashboardLayout /></LayoutProvider></ProtectedRoute>}>
                 <Route index element={<AdminDashboardContent />} />
-                <Route path="reports" element={<ReportsContent />} />
-                <Route path="analysis-studio/:reportId" element={<AnalysisStudio />} />
-                <Route path="report-designer/:reportId" element={<ReportDesigner />} />
-                <Route path="reports/viewer" element={<ReportViewer />} />
-                <Route path="report-marketplace" element={<ReportMarketplace />} />
                 <Route path="settings" element={<SettingsContent />} />
                 <Route path="profile" element={<ProfileContent />} />
+                <Route path="reports" element={<ReportsContent />} />
+                <Route path="report-editor/:reportId" element={<ReportEditorPage />} /> 
                 <Route path="users" element={<UsersDataContent />} />
                 <Route path="users/assign-role/:userId" element={<AssignRolePage />} />
                 <Route path="users/bulk-add" element={<BulkAddUsersPage />} />

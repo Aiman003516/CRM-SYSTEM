@@ -1,10 +1,10 @@
-// src/components/ReportsContent.tsx
-import React, { useState, useEffect, useMemo } from 'react';
+// src/components/reports/ReportsContent.tsx
+import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { collection, query, where, onSnapshot, orderBy, addDoc, serverTimestamp } from 'firebase/firestore';
-import { getFunctions, httpsCallable } from 'firebase/functions';
+import { collection, query, where, onSnapshot, orderBy, doc, getDoc, setDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../../firebase';
+import { logAction } from '../../utils/logHelper';
 
 import { ResourceDataTable, type ColumnDefinition } from '../shared/ResourceDataTable';
 import type { TableDensity } from '../shared/DensityMenu';
@@ -14,80 +14,56 @@ import {
     Button,
     Typography,
     Chip,
-    Dialog,
-    DialogTitle,
-    DialogContent,
-    TextField,
-    DialogActions,
     Stack,
-    Paper,
-    IconButton,
-    List,
-    ListItem,
-    ListItemButton,
-    ListItemIcon,
-    ListItemText,
-    Divider
+    CircularProgress // Added for the loading indicator
 } from '@mui/material';
-import { LoadingButton } from '@mui/lab';
 import AddCircleOutlineIcon from '@mui/icons-material/AddCircleOutline';
-import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
-import CloseIcon from '@mui/icons-material/Close';
-import ArticleIcon from '@mui/icons-material/Article';
 
 // Define the structure of a saved report document
 interface SavedReport {
   id: string;
   reportName: string;
-  description?: string;
   status: 'draft' | 'completed';
-  createdBy?: string;
-  ownerName?: string;
   createdAt: {
     toDate: () => Date;
   } | null;
-  lastModifiedAt?: {
-      toDate: () => Date;
-  } | null;
-  lastModifiedBy?: string;
 }
-
-interface ReportSuggestion extends SavedReport {
-    similarity?: number;
-}
-
 
 const ReportsContent: React.FC = () => {
-    const { user, userProfile, hasPermission, firmId } = useAuth();
+    const { user, userProfile, hasPermission, firmId, authLoading } = useAuth(); // Get authLoading state
     const navigate = useNavigate();
     
     const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [density, setDensity] = useState<TableDensity>('compact');
-    const [visibleColumnKeys, setVisibleColumnKeys] = useState<string[]>(['reportName', 'status', 'createdAt', 'actions']);
+    const [visibleColumnKeys, setVisibleColumnKeys] = useState<string[] | null>(null);
     const [searchTerm, setSearchTerm] = useState('');
-    const [selectedReportForDetails, setSelectedReportForDetails] = useState<SavedReport | null>(null);
-
-    const [isAiModalOpen, setIsAiModalOpen] = useState(false);
-    const [naturalLanguageQuery, setNaturalLanguageQuery] = useState('');
     
-    const [gatewaySuggestions, setGatewaySuggestions] = useState<ReportSuggestion[]>([]);
-    const [isGatewayLoading, setIsGatewayLoading] = useState(false);
-    const [isSuggestionsModalOpen, setIsSuggestionsModalOpen] = useState(false);
-    
-    const panelHeight = 145;
+    // Fetch user preferences for visible columns
+    useEffect(() => {
+        if (user) {
+            const prefDocRef = doc(db, 'users', user.uid, 'preferences', 'reportsTable');
+            getDoc(prefDocRef).then(docSnap => {
+                if (docSnap.exists() && docSnap.data().visibleColumns) {
+                    setVisibleColumnKeys(docSnap.data().visibleColumns);
+                } else {
+                    setVisibleColumnKeys(['reportName', 'status', 'createdAt', 'actions']);
+                }
+            });
+        }
+    }, [user]);
 
+    // Fetch saved reports from Firestore
     useEffect(() => {
         if (!firmId) return;
-
+        setIsLoading(true);
         const reportsQuery = query(
             collection(db, "savedReports"),
             where("firmId", "==", firmId),
             orderBy("createdAt", "desc")
         );
-
         const unsubscribe = onSnapshot(reportsQuery, (snapshot) => {
             const reportsData = snapshot.docs.map(doc => ({
                 id: doc.id,
@@ -95,78 +71,15 @@ const ReportsContent: React.FC = () => {
             } as SavedReport));
             setSavedReports(reportsData);
             setIsLoading(false);
-        }, (error) => {
-            console.error("Error fetching saved reports:", error);
-            setIsLoading(false);
-        });
+        }, () => setIsLoading(false));
 
         return () => unsubscribe();
     }, [firmId]);
     
-    useEffect(() => {
-        if (selectedIds.length === 1) {
-            const selectedReport = savedReports.find(r => r.id === selectedIds[0]);
-            setSelectedReportForDetails(selectedReport || null);
-        } else {
-            setSelectedReportForDetails(null);
-        }
-    }, [selectedIds, savedReports]);
-
-    const handleCreateBlankReport = async () => {
-        if (!firmId || !user || !userProfile) return;
-        const newReport = {
-            firmId,
-            reportName: "Untitled Report",
-            description: "A new blank report.",
-            status: "draft" as const,
-            createdAt: serverTimestamp(),
-            createdBy: user.uid,
-            ownerName: userProfile.nameAr
-        };
-        const docRef = await addDoc(collection(db, "savedReports"), newReport);
-        navigate(`/dashboard/reports/edit/${docRef.id}`);
-    };
-    
-    const handleGenerateDynamicReport = async () => {
-        if (!naturalLanguageQuery.trim()) return;
-        
-        setIsAiModalOpen(false); // Close the input modal first
-        setIsGatewayLoading(true);
-        setGatewaySuggestions([]);
-
-        try {
-            const functions = getFunctions();
-            const findSimilarSavedReports = httpsCallable(functions, 'findSimilarSavedReports');
-            const result: any = await findSimilarSavedReports({ query: naturalLanguageQuery });
-            
-            const suggestions = result.data.results;
-
-            if (suggestions && suggestions.length > 0) {
-                setGatewaySuggestions(suggestions);
-                setIsSuggestionsModalOpen(true);
-            } else {
-                navigate('/dashboard/reports/viewer', { state: { query: naturalLanguageQuery } });
-            }
-
-        } catch (error) {
-            console.error("Error finding similar reports, generating new one.", error);
-            navigate('/dashboard/reports/viewer', { state: { query: naturalLanguageQuery } });
-        } finally {
-            setIsGatewayLoading(false);
-        }
-    };
-    
-    const handleRowClick = (report: SavedReport) => {
-        const isSelected = selectedIds.length === 1 && selectedIds[0] === report.id;
-        setSelectedIds(isSelected ? [] : [report.id]);
-    };
-    
     const filteredReports = useMemo(() => {
-        if (!savedReports) return [];
         if (!searchTerm) return savedReports;
-        const lowercasedFilter = searchTerm.toLowerCase();
         return savedReports.filter(report =>
-            report.reportName.toLowerCase().includes(lowercasedFilter)
+            report.reportName.toLowerCase().includes(searchTerm.toLowerCase())
         );
     }, [savedReports, searchTerm]);
 
@@ -192,176 +105,83 @@ const ReportsContent: React.FC = () => {
                     startIcon={<PlayArrowIcon />}
                     onClick={(e) => {
                         e.stopPropagation();
-                        navigate(`/dashboard/reports/edit/${report.id}`);
+                        alert(`Navigating to view/edit report: ${report.reportName}`);
                     }}
                 >
                     عرض / تعديل
                 </Button>
             )
         }
-    ], [navigate]);
+    ], []);
+    
+    const handleSaveColumnPreferences = async () => {
+        if (user && visibleColumnKeys) {
+            await setDoc(doc(db, 'users', user.uid, 'preferences', 'reportsTable'), { visibleColumns: visibleColumnKeys });
+        }
+    };
+    
+    // --- FIX: New handler for the delete button ---
+    const handleDeleteSelected = async () => {
+        if (!hasPermission('reports', 'write') || !firmId || !user || !userProfile || selectedIds.length === 0) return;
+        
+        if (window.confirm(`Are you sure you want to delete ${selectedIds.length} report(s)?`)) {
+            const batch = writeBatch(db);
+            selectedIds.forEach(id => {
+                batch.delete(doc(db, "savedReports", id));
+            });
+            await batch.commit();
+            await logAction(user.uid, userProfile.nameAr, firmId, 'DELETE', 'Report', `${selectedIds.length} report(s)`);
+            setSelectedIds([]); // Clear selection
+        }
+    };
 
+    // --- FIX: Show loading indicator while auth is loading ---
+    if (authLoading || !visibleColumnKeys) {
+        return <Box sx={{ display: 'flex', justifyContent: 'center', p: 8 }}><CircularProgress /></Box>;
+    }
+    
     if (!hasPermission('reports', 'read')) {
-        return (
-            <Box sx={{ p: 4, textAlign: 'center' }}>
-                <Typography color="error">ليس لديك الصلاحية لعرض التقارير.</Typography>
-            </Box>
-        );
+        return <Box sx={{ p: 4, textAlign: 'center' }}><Typography color="error">ليس لديك الصلاحية لعرض التقارير.</Typography></Box>;
     }
 
     return (
-        <Box sx={{ p: { xs: 1, sm: 2 }, height: '100%', display: 'flex', flexDirection: 'column' }}>
-            
-            <Box sx={{ 
-                flexGrow: 1, 
-                overflow: 'hidden',
-                height: selectedReportForDetails ? `calc(100% - ${panelHeight}px)` : '100%',
-                transition: 'height 0.3s ease-in-out',
-            }}>
-                <ResourceDataTable
-                    resourceName="التقارير المحفوظة"
-                    resourceSubtitle="انقر نقراً مزدوجاً على تقرير لتعديله أو تشغيله"
-                    allColumns={reportColumns}
-                    visibleColumnKeys={visibleColumnKeys}
-                    onVisibleColumnKeysChange={setVisibleColumnKeys}
-                    onSaveColumnPreferences={() => { console.log("Pref saved"); }}
-                    data={filteredReports}
-                    isLoading={isLoading}
-                    error={null}
-                    selectedIds={selectedIds}
-                    onSelectionChange={setSelectedIds}
-                    onRowClick={handleRowClick}
-                    onRowDoubleClick={(item) => navigate(`/dashboard/reports/edit/${item.id}`)}
-                    onAdd={() => {}} 
-                    onDelete={() => {}}
-                    onExport={() => alert("Export not implemented.")}
-                    canWrite={false}
-                    tableDensity={density}
-                    onDensityChange={setDensity}
-                    searchTerm={searchTerm}
-                    onSearchTermChange={setSearchTerm}
-                    filterFieldOptions={[]}
-                    onApplyFilters={() => {}}
-                    showColumnManager={false}
-                    showFilter={false}
-                    showDensity={false}
-                    showExport={false}
-                    customToolbarActions={
-                        hasPermission('reports', 'write') && (
-                            <Stack direction="row" spacing={1}>
-                                <Button
-                                    size="small"
-                                    variant="contained"
-                                    startIcon={<AutoFixHighIcon />}
-                                    onClick={() => setIsAiModalOpen(true)}
-                                >
-                                    إنشاء باستخدام الذكاء الاصطناعي
-                                </Button>
-                                <Button
-                                    size="small"
-                                    variant="outlined"
-                                    startIcon={<AddCircleOutlineIcon />}
-                                    onClick={handleCreateBlankReport}
-                                >
-                                    إنشاء تقرير فارغ
-                                </Button>
-                            </Stack>
-                        )
-                    }
-                />
-            </Box>
-            
-            {selectedReportForDetails && (
-                <Paper 
-                    square
-                    elevation={3}
-                    sx={{
-                        height: `${panelHeight}px`,
-                        flexShrink: 0,
-                        p: 2,
-                        borderTop: 1,
-                        borderColor: 'divider',
-                        backgroundColor: 'background.paper',
-                        overflow: 'auto'
-                    }}
-                >
-                    <Box sx={{ position: 'relative' }}>
-                        <IconButton onClick={() => setSelectedIds([])} sx={{ position: 'absolute', top: -12, right: -12 }}><CloseIcon /></IconButton>
-                        <Typography variant="h6" fontWeight="bold" color="text.primary" mb={2} borderBottom={1} borderColor="divider" pb={1}>
-                            سجل بيانات التقرير: {selectedReportForDetails.reportName}
-                        </Typography>
-                        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' }, gap: '8px 24px', fontSize: '0.875rem' }}>
-                            <Box><Typography component="span" fontWeight="bold" color="text.secondary">المنشئ:</Typography> {selectedReportForDetails.ownerName || '---'}</Box>
-                            <Box><Typography component="span" fontWeight="bold" color="text.secondary">تاريخ الإدخال:</Typography> {selectedReportForDetails.createdAt?.toDate().toLocaleString() || '---'}</Box>
-                            <Box><Typography component="span" fontWeight="bold" color="text.secondary">آخر معدل:</Typography> {selectedReportForDetails.lastModifiedBy || '---'}</Box>
-                            <Box><Typography component="span" fontWeight="bold" color="text.secondary">آخر تعديل:</Typography> {selectedReportForDetails.lastModifiedAt?.toDate().toLocaleString() || '---'}</Box>
-                        </Box>
-                    </Box>
-                </Paper>
-            )}
-
-            <Dialog open={isAiModalOpen} onClose={() => setIsAiModalOpen(false)} fullWidth maxWidth="md">
-                <DialogTitle fontWeight="bold">مولد التقارير التفاعلية</DialogTitle>
-                <DialogContent>
-                    <Typography color="text.secondary" sx={{ mb: 2 }}>
-                        اطرح سؤالاً بلغة واضحة للحصول على تقرير تفاعلي فوري.
-                    </Typography>
-                    <TextField
-                        autoFocus
-                        fullWidth
-                        variant="outlined"
-                        placeholder="مثال: 'اعرض لي إجمالي المبيعات حسب المدينة لأخر 3 أشهر'"
-                        value={naturalLanguageQuery}
-                        onChange={(e) => setNaturalLanguageQuery(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && handleGenerateDynamicReport()}
-                    />
-                </DialogContent>
-                <DialogActions sx={{ p: 2 }}>
-                    <Button onClick={() => setIsAiModalOpen(false)}>إلغاء</Button>
-                    <LoadingButton
-                        variant="contained"
-                        onClick={handleGenerateDynamicReport}
-                        loading={isGatewayLoading}
-                        disabled={!naturalLanguageQuery.trim()}
-                    >
-                        إنشاء
-                    </LoadingButton>
-                </DialogActions>
-            </Dialog>
-
-            <Dialog open={isSuggestionsModalOpen} onClose={() => setIsSuggestionsModalOpen(false)} fullWidth maxWidth="md">
-                <DialogTitle fontWeight="bold">تقارير مقترحة</DialogTitle>
-                <DialogContent>
-                    <Typography color="text.secondary" sx={{ mb: 2 }}>
-                        وجدنا بعض التقارير المحفوظة التي قد تجيب على سؤالك. يمكنك عرض أحدها أو المتابعة لإنشاء تقرير جديد.
-                    </Typography>
-                    <List>
-                        {gatewaySuggestions.map((report) => (
-                            <ListItem key={report.id} disablePadding>
-                                <ListItemButton onClick={() => navigate(`/dashboard/reports/edit/${report.id}`)}>
-                                    <ListItemIcon>
-                                        <ArticleIcon />
-                                    </ListItemIcon>
-                                    <ListItemText primary={report.reportName} secondary={report.description} />
-                                </ListItemButton>
-                            </ListItem>
-                        ))}
-                    </List>
-                </DialogContent>
-                <Divider />
-                <DialogActions sx={{ p: 2, justifyContent: 'space-between' }}>
-                    <Button onClick={() => setIsSuggestionsModalOpen(false)}>إغلاق</Button>
-                    <Button 
-                        variant="contained" 
-                        onClick={() => {
-                            setIsSuggestionsModalOpen(false);
-                            navigate('/dashboard/reports/viewer', { state: { query: naturalLanguageQuery } });
-                        }}
-                    >
-                        المتابعة لإنشاء تقرير جديد
-                    </Button>
-                </DialogActions>
-            </Dialog>
+        <Box sx={{ p: { xs: 1, sm: 2 }, height: '100%' }}>
+            <ResourceDataTable
+                resourceName="التقارير المحفوظة"
+                resourceSubtitle="مكتبة التقارير والتحليلات المحفوظة"
+                allColumns={reportColumns}
+                visibleColumnKeys={visibleColumnKeys}
+                onVisibleColumnKeysChange={setVisibleColumnKeys}
+                onSaveColumnPreferences={handleSaveColumnPreferences}
+                data={filteredReports}
+                isLoading={isLoading}
+                error={null}
+                selectedIds={selectedIds}
+                onSelectionChange={setSelectedIds}
+                onAdd={() => {}}
+                onRowDoubleClick={(item) => alert(`Navigating to view/edit report: ${item.reportName}`)}
+                onDelete={handleDeleteSelected} // <-- FIX: Connect the delete handler
+                onExport={() => alert("Export not implemented.")}
+                canWrite={hasPermission('reports', 'write')}
+                tableDensity={density}
+                onDensityChange={setDensity}
+                searchTerm={searchTerm}
+                onSearchTermChange={setSearchTerm}
+                filterFieldOptions={[]}
+                onApplyFilters={() => {}}
+                customToolbarActions={
+                    <Stack direction="row" spacing={1}>
+                        <Button
+                            size="small"
+                            variant="contained"
+                            startIcon={<AddCircleOutlineIcon />}
+                            onClick={() => navigate('/dashboard/report-editor/new')}
+                        >
+                            إنشاء تقرير جديد
+                        </Button>
+                    </Stack>
+                }
+            />
         </Box>
     );
 };

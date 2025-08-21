@@ -197,11 +197,28 @@ const OfficeDataContent: React.FC = () => {
         setFormData({ ...formData, [e.target.name]: e.target.value });
     };
 
-    const handleContactChange = (index: number, value: string) => {
-        const updatedContacts = [...formData.contactNumbers];
-        updatedContacts[index] = value;
-        setFormData({ ...formData, contactNumbers: updatedContacts });
+    const handleNameArChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const value = e.target.value;
+        const arabicOnlyRegex = /^[\u0600-\u06FF\s]*$/;
+        if (arabicOnlyRegex.test(value)) {
+            setFormData({ ...formData, nameAr: value });
+        }
     };
+
+    const handleNameEnChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const value = e.target.value;
+        const englishOnlyRegex = /^[a-zA-Z\s]*$/;
+        if (englishOnlyRegex.test(value)) {
+            setFormData({ ...formData, nameEn: value });
+        }
+    };
+
+        const handleContactChange = (index: number, value: string) => {
+                // The regex validation has been removed to allow any character input.
+                const updatedContacts = [...formData.contactNumbers];
+                updatedContacts[index] = value;
+                setFormData({ ...formData, contactNumbers: updatedContacts });
+            };
 
     const addContactField = () => {
         setFormData({ ...formData, contactNumbers: [...formData.contactNumbers, ''] });
@@ -350,24 +367,92 @@ const OfficeDataContent: React.FC = () => {
                 <form onSubmit={handleFormSubmit}>
                     <DialogContent>
                         <Box sx={{ display: 'flex', flexWrap: 'wrap', mx: -1.5, pt: 1 }}>
-                            <Box sx={{ p: 1.5, width: { xs: '100%', sm: '50%' } }}><TextField fullWidth required size="small" label="اسم المكتب (عربي)" name="nameAr" value={formData.nameAr} onChange={handleInputChange} /></Box>
-                            <Box sx={{ p: 1.5, width: { xs: '100%', sm: '50%' } }}><TextField fullWidth size="small" label="اسم المكتب (انجليزي)" name="nameEn" value={formData.nameEn} onChange={handleInputChange} /></Box>
-                            <Box sx={{ p: 1.5, width: '100%' }}><TextField fullWidth size="small" label="العنوان (عربي)" name="addressAr" value={formData.addressAr} onChange={handleInputChange} /></Box>
-                            <Box sx={{ p: 1.5, width: '100%' }}><TextField fullWidth size="small" label="العنوان (انجليزي)" name="addressEn" value={formData.addressEn} onChange={handleInputChange} /></Box>
-                            <Box sx={{ p: 1.5, width: '100%' }}><TextField fullWidth required size="small" type="email" label="البريد الإلكتروني" name="email" value={formData.email} onChange={handleInputChange} /></Box>
-                            <Box sx={{ p: 1.5, width: '100%' }}><Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1 }}>أرقام التواصل</Typography></Box>
+                            <Box sx={{ p: 1.5, width: { xs: '100%', sm: '50%' } }}>
+                                <TextField 
+                                    fullWidth 
+                                    required 
+                                    size="small" 
+                                    label="اسم المكتب (عربي)" 
+                                    name="nameAr" 
+                                    value={formData.nameAr} 
+                                    onChange={handleNameArChange} 
+                                />
+                            </Box>
+                            <Box sx={{ p: 1.5, width: { xs: '100%', sm: '50%' } }}>
+                                <TextField 
+                                    fullWidth 
+                                    size="small" 
+                                    label="اسم المكتب (انجليزي)" 
+                                    name="nameEn" 
+                                    value={formData.nameEn} 
+                                    onChange={handleNameEnChange} 
+                                />
+                            </Box>
+                            <Box sx={{ p: 1.5, width: '100%' }}>
+                                <TextField 
+                                    fullWidth 
+                                    size="small" 
+                                    label="العنوان (عربي)" 
+                                    name="addressAr" 
+                                    value={formData.addressAr} 
+                                    onChange={handleInputChange} 
+                                    multiline 
+                                    rows={2}
+                                />
+                            </Box>
+                            <Box sx={{ p: 1.5, width: '100%' }}>
+                                <TextField 
+                                    fullWidth 
+                                    size="small" 
+                                    label="العنوان (انجليزي)" 
+                                    name="addressEn" 
+                                    value={formData.addressEn} 
+                                    onChange={handleInputChange} 
+                                    multiline 
+                                    rows={2}
+                                />
+                            </Box>
+                            <Box sx={{ p: 1.5, width: '100%' }}>
+                                <TextField 
+                                    fullWidth 
+                                    required 
+                                    size="small" 
+                                    type="email" 
+                                    label="البريد الإلكتروني" 
+                                    name="email" 
+                                    value={formData.email} 
+                                    onChange={handleInputChange} 
+                                />
+                            </Box>
+                            <Box sx={{ p: 1.5, width: '100%' }}>
+                                <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1 }}>أرقام التواصل</Typography>
+                            </Box>
                             {formData.contactNumbers.map((num, index) => (
                                 <Box sx={{ p: 1.5, width: '100%', pt:0 }} key={index}>
                                     <Stack direction="row" spacing={1} alignItems="center">
-                                        <TextField fullWidth size="small" label={`رقم #${index + 1}`} value={num} onChange={(e) => handleContactChange(index, e.target.value)} />
-                                        <IconButton onClick={() => removeContactField(index)} size="small" disabled={formData.contactNumbers.length <= 1}><RemoveIcon /></IconButton>
+                                        <TextField 
+                                            fullWidth 
+                                            size="small" 
+                                            label={`رقم #${index + 1}`} 
+                                            value={num} 
+                                            onChange={(e) => handleContactChange(index, e.target.value)}
+                                            type="tel"
+                                        />
+                                        <IconButton onClick={() => removeContactField(index)} size="small" disabled={formData.contactNumbers.length <= 1}>
+                                            <RemoveIcon />
+                                        </IconButton>
                                     </Stack>
                                 </Box>
                             ))}
-                            <Box sx={{ px: 1.5, width: '100%' }}><Button startIcon={<AddIcon />} onClick={addContactField} size="small">إضافة رقم آخر</Button></Box>
+                            <Box sx={{ px: 1.5, width: '100%' }}>
+                                <Button startIcon={<AddIcon />} onClick={addContactField} size="small">إضافة رقم آخر</Button>
+                            </Box>
                             <Box sx={{ p: 1.5, width: '100%' }}>
                                 <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 2, mb: 1 }}>شعار المكتب</Typography>
-                                <Button variant="outlined" component="label" size="small">اختر ملف<input type="file" hidden onChange={handleFileChange} accept="image/*" /></Button>
+                                <Button variant="outlined" component="label" size="small">
+                                    اختر ملف
+                                    <input type="file" hidden onChange={handleFileChange} accept="image/*" />
+                                </Button>
                                 {(localFilePreview || formData.logoUrl) && (
                                     <Box sx={{ mt: 2, border: '1px dashed grey', p: 1, width: 'fit-content', borderRadius: 1 }}>
                                         <img src={localFilePreview || formData.logoUrl} alt="Preview" style={{ height: 100, width: 'auto', objectFit: 'contain' }}/>

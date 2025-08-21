@@ -10,10 +10,10 @@ import {
 } from '@mui/material';
 
 import {
-    HiOutlineHome, HiOutlineBuildingOffice2, HiOutlineUserGroup, HiOutlineIdentification, HiOutlineTableCells,
+    HiOutlineHome, HiOutlineBuildingOffice2, HiOutlineUserGroup, HiOutlineIdentification,
     HiOutlineBriefcase, HiOutlineClipboardDocumentList, HiOutlineChartPie, HiOutlineShieldCheck,
-    HiOutlineEye, HiOutlineArrowLeftOnRectangle, HiOutlineBuildingLibrary, HiOutlineCog, HiOutlineShoppingBag,
-    HiOutlineBeaker
+    HiOutlineEye, HiOutlineArrowLeftOnRectangle, HiOutlineBuildingLibrary, HiOutlineCog,
+
 } from 'react-icons/hi2';
 
 interface NavItemProps {
@@ -116,9 +116,6 @@ const Sidebar: React.FC = () => {
             <List sx={{ flexGrow: 1, px: 1, overflowY: 'auto' }}>
                 <NavItem to="/dashboard" icon={<HiOutlineHome />} label="نظرة عامة" />
                 {hasPermission('reports', 'read') && <NavItem to="/dashboard/reports" icon={<HiOutlineChartPie />} label="التقارير" />}
-                <NavItem to="/dashboard/analysis-studio/new" icon={<HiOutlineBeaker />} label="المحرر التحليلي" />
-                <NavItem to="/dashboard/report-designer/new" icon={<HiOutlineTableCells />} label="مصمم التقارير" />
-                <NavItem to="/dashboard/report-marketplace" icon={<HiOutlineShoppingBag />} label="متجر التقارير" />
                 {hasPermission('audit_log', 'read') && <NavItem to="/dashboard/audit-log" icon={<HiOutlineEye />} label="السجل الرقابي" />}
                 {hasPermission('offices', 'read') && <NavItem to="/dashboard/office-data" icon={<HiOutlineBuildingOffice2 />} label="بيانات المكتب" />}
                 {hasPermission('clients', 'read') && <NavItem to="/dashboard/clients" icon={<HiOutlineUserGroup />} label="العملاء" />}

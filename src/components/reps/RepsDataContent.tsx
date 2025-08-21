@@ -65,7 +65,7 @@ const RepsDataContent: React.FC = () => {
         }
     }, [user]);
 
-    const { data: reps, isLoading, error } = useQuery({
+    const { data: reps, isLoading, error } = useQuery<Rep[], Error>({
         queryKey: ['reps', firmId],
         queryFn: () => fetchReps(firmId!),
         enabled: !!firmId,
@@ -147,6 +147,20 @@ const RepsDataContent: React.FC = () => {
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const { name, value, type } = e.target;
         setFormData(prev => ({ ...prev, [name]: type === 'number' ? parseFloat(value) || 0 : value }));
+    };
+
+    const handleNameArChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const value = e.target.value;
+        if (/^[\u0600-\u06FF\s]*$/.test(value)) {
+            setFormData(prev => ({ ...prev, nameAr: value }));
+        }
+    };
+
+    const handleNameEnChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const value = e.target.value;
+        if (/^[a-zA-Z\s]*$/.test(value)) {
+            setFormData(prev => ({ ...prev, nameEn: value }));
+        }
     };
 
     const handleFormSubmit = async (e: React.FormEvent) => {
@@ -244,8 +258,8 @@ const RepsDataContent: React.FC = () => {
                 <form onSubmit={handleFormSubmit}>
                     <DialogContent>
                         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
-                            <TextField fullWidth required size="small" label="اسم المندوب (عربي)" name="nameAr" value={formData.nameAr} onChange={handleInputChange} />
-                            <TextField fullWidth size="small" label="اسم المندوب (انجليزي)" name="nameEn" value={formData.nameEn} onChange={handleInputChange} />
+                            <TextField fullWidth required size="small" label="اسم المندوب (عربي)" name="nameAr" value={formData.nameAr} onChange={handleNameArChange} />
+                            <TextField fullWidth size="small" label="اسم المندوب (انجليزي)" name="nameEn" value={formData.nameEn} onChange={handleNameEnChange} />
                             <TextField fullWidth required size="small" label="رقم الهاتف" name="phone" type="tel" value={formData.phone} onChange={handleInputChange} />
                             <TextField fullWidth required size="small" label="البريد الإلكتروني" name="email" type="email" value={formData.email} onChange={handleInputChange} />
                             <TextField fullWidth required size="small" label="العمولة (%)" name="commission" type="number" value={formData.commission} onChange={handleInputChange} inputProps={{ step: "0.01" }} />

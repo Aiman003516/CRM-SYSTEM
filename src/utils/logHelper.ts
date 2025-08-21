@@ -5,7 +5,7 @@ import { db } from '../firebase';
 // Defines the types of actions we can log
 type ActionType = 'CREATE' | 'UPDATE' | 'DELETE' | 'LOGIN' | 'LOGOUT';
 // Defines the types of items that can be acted upon
-type TargetType = 'Client' | 'User' | 'Role' | 'Rep' | 'Office' | 'Audit Office' | 'Task' | 'Profile' | 'System' | 'Service';
+type TargetType = 'Client' | 'User' | 'Role' | 'Rep' | 'Office' | 'Audit Office' | 'Task' | 'Profile' | 'System' | 'Service' | 'Report';
 
 /**
  * Logs a user action to the audit_logs collection in Firestore.
